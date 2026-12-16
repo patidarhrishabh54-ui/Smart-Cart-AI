@@ -73,8 +73,9 @@
 
                 const destination =
                     openButton.getAttribute("data-compare-url") || "/compare";
+                const sep = destination.includes("?") ? "&" : "?";
 
-                window.location.href = destination;
+                window.location.href = destination + sep + "ids=" + encodeURIComponent(items.join(","));
             }
         });
 

@@ -235,6 +235,15 @@
                                 ⇄ Compare
                             </button>
 
+                            {% if product.images and product.images|length > 1 %}
+                            <div class="sc-card-gallery-dots" aria-label="Product photos">
+                                {% for gimg in product.images[:5] %}
+                                <button type="button" class="sc-card-gallery-dot {% if loop.first %}is-active{% endif %}"
+                                        data-card-dot="{{ gimg }}" aria-label="Photo {{ loop.index }}"></button>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+
                         </div>
 
 

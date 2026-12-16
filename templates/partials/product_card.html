@@ -17,6 +17,15 @@
             onerror="this.onerror=null;this.src='/static/images/products/product-placeholder.svg';"
             class="product-card-img">
 
+        {% if p.images and p.images|length > 1 %}
+        <div class="sc-card-gallery-dots" aria-label="Product photos">
+            {% for gimg in p.images[:5] %}
+            <button type="button" class="sc-card-gallery-dot {% if loop.first %}is-active{% endif %}"
+                    data-card-dot="{{ gimg }}" aria-label="Photo {{ loop.index }}"></button>
+            {% endfor %}
+        </div>
+        {% endif %}
+
         <span class="luxury-product-view">View product ↗</span>
     </a>
 
@@ -45,9 +54,18 @@
         </div>
         {% endif %}
 
-        <a class="luxury-product-compare"
-           href="{{ url_for('product_detail', product_id=p.id) }}">
-            View details <span>↗</span>
-        </a>
+        <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
+            <a class="luxury-product-compare"
+               href="{{ url_for('product_detail', product_id=p.id) }}"
+               style="flex:1;">
+                View details <span>↗</span>
+            </a>
+            <button type="button"
+                    class="luxury-product-compare"
+                    data-cart-add="{{ p.id }}"
+                    style="cursor:pointer; border:none; background:#eff6ff; color:#1d4ed8; padding:6px 10px; border-radius:8px; font-weight:700;">
+                + Cart
+            </button>
+        </div>
     </div>
 </article>

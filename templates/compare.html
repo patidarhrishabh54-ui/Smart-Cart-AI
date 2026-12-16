@@ -418,7 +418,7 @@
 
                     {% for product in products %}
 
-                        {% for spec in product.specs|default([]) %}
+                        {% for spec in product.specs_list|default([]) %}
 
                             {% if spec.name not in all_spec_names %}
 
@@ -450,7 +450,7 @@
 
                             {% set found_value = "" %}
 
-                            {% for spec in product.specs|default([]) %}
+                            {% for spec in product.specs_list|default([]) %}
 
                                 {% if spec.name == spec_name %}
 
@@ -604,6 +604,21 @@
                                     class="primary"
                                 >
                                     View Details
+                                </a>
+
+                                <a
+                                    href="{{ url_for('add_to_cart_route', product_id=product.id) }}"
+                                    class="secondary"
+                                    data-cart-add="{{ product.id }}"
+                                >
+                                    + Smart Cart
+                                </a>
+
+                                <a
+                                    href="{{ url_for('remove_from_compare', product_id=product.id) }}"
+                                    class="secondary"
+                                >
+                                    Remove
                                 </a>
 
 

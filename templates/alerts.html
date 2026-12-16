@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block title %}Price Drop Alerts — SmartCart AI{% endblock %}
+
+{% block content %}
+<section style="max-width:1180px; margin:0 auto; padding:34px 22px 72px;">
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:16px; margin-bottom:24px;">
+        <div>
+            <div class="eyebrow"><span class="eyebrow-dot"></span>SmartCart AI · Price Alerts</div>
+            <h1 style="margin:8px 0 6px; font-size:clamp(28px,3vw,38px); color:#0f172a;">Target Price Drop Alerts</h1>
+            <p style="margin:0; color:#64748b; font-size:14px;">Track products at your desired price and buy at the exact moment it fits your budget.</p>
+        </div>
+        <a href="{{ url_for('smart_cart') }}" class="button-secondary">Open Smart Cart →</a>
+    </div>
+
+    {% if alerts %}
+    <div style="display:grid; gap:14px;">
+        {% for alert in alerts %}
+        <div style="background:#fff; border:1px solid #e2e8f0; border-radius:20px; padding:20px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px; box-shadow:0 8px 24px rgba(15,23,42,.04);">
+            <div style="display:flex; align-items:center; gap:16px;">
+                <img src="{{ alert.product.image }}" alt="{{ alert.product.name }}" style="width:74px; height:74px; object-fit:contain; border-radius:12px; background:#f8fafc; padding:6px; border:1px solid #e2e8f0;"
+                     onerror="this.onerror=null;this.src='/static/images/products/product-placeholder.svg';">
+                <div>
+                    <a href="{{ url_for('product_detail', product_id=alert.product.id) }}" style="font-weight:800; font-size:16px; color:#0f172a; text-decoration:none;">
+                        {{ alert.product.name }}
+                    </a>
+                    <div style="font-size:13px; color:#475569; margin-top:4px;">
+                        Target: <strong>₹{{ "{:,.0f}".format(alert.target_price) }}</strong> ·
+                        Best current price: <strong>₹{{ "{:,.0f}".format(alert.best_now) }}</strong>
+                    </div>
+                    {% if alert.triggered %}
+                    <span style="display:inline-flex; margin-top:6px; padding:4px 10px; border-radius:999px; background:#dcfce7; color:#166534; font-size:11px; font-weight:800;">
+                        TARGET HIT — BUY NOW!
+                    </span>
+                    {% else %}
+                    <span style="display:inline-flex; margin-top:6px; padding:4px 10px; border-radius:999px; background:#eff6ff; color:#1d4ed8; font-size:11px; font-weight:800;">
+                        WATCHING (₹{{ "{:,.0f}".format(alert.best_now - alert.target_price) }} above target)
+                    </span>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div style="display:flex; align-items:center; gap:10px;">
+                <a href="{{ url_for('product_detail', product_id=alert.product.id) }}" class="button-primary" style="padding:10px 16px;">View Forecast</a>
+                <form action="{{ url_for('api_delete_alert', alert_id=alert.id) }}" method="POST">
+                    <button type="submit" class="button-secondary" style="padding:10px 14px;">Remove</button>
+                </form>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div style="background:#fff; border:1px solid #e2e8f0; border-radius:22px; padding:54px 20px; text-align:center;">
+        <div style="font-size:34px;">🔔</div>
+        <h2 style="margin:10px 0 6px;">No price alerts yet</h2>
+        <p style="color:#64748b; margin-bottom:20px;">Open any product page and set your desired target price to track drops automatically.</p>
+        <a href="{{ url_for('search') }}" class="button-primary">Browse Products →</a>
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

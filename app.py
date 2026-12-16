@@ -70,6 +70,42 @@ CATEGORY_IMAGES = [
 ]
  
 try:
+    from ml.predictor import forecast_monthly_prices
+except Exception:
+    forecast_monthly_prices = None
+
+try:
+    from ml.sentiment import analyze_product_value
+except Exception:
+    analyze_product_value = None
+
+try:
+    from ml.semantic_search import (
+        extract_query_constraints,
+        semantic_search_ids,
+        semantic_substitutes,
+    )
+except Exception:
+    extract_query_constraints = None
+    semantic_search_ids = None
+    semantic_substitutes = None
+
+try:
+    from ml.deal_detector import (
+        analyze_deal_integrity,
+        evaluate_forecast_accuracy,
+    )
+except Exception:
+    analyze_deal_integrity = None
+    evaluate_forecast_accuracy = None
+
+try:
+    from ml.copilot import build_copilot_bundle, parse_shopping_list
+except Exception:
+    build_copilot_bundle = None
+    parse_shopping_list = None
+
+try:
     from category_filters import (
         get_filters as dynamic_get_filters,
         get_category_data as dynamic_get_category_data,
@@ -171,6 +207,26 @@ def ensure_feature_tables():
             image_order INTEGER DEFAULT 0,
             colour TEXT,
             color TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS cart_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            owner_key TEXT NOT NULL,
+            product_id INTEGER NOT NULL,
+            quantity INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(owner_key, product_id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS price_alerts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            owner_key TEXT NOT NULL,
+            product_id INTEGER NOT NULL,
+            target_price REAL NOT NULL,
+            contact TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
         """,
@@ -386,10 +442,46 @@ def get_specs(conn, product_ids):
     return result
  
  
+def get_product_images_batch(conn, product_ids):
+    """Fetch up to 5 gallery image URLs per product in one query."""
+    result = {pid: [] for pid in product_ids}
+    if not product_ids or not table_exists(conn, "product_images"):
+        return result
+
+    cols = columns(conn, "product_images")
+    if not {"image_url", "product_id"}.issubset(cols):
+        return result
+
+    order_col = "image_order" if "image_order" in cols else (
+        "id" if "id" in cols else "product_id"
+    )
+    id_order = ", id" if "id" in cols else ""
+    marks = ",".join("?" for _ in product_ids)
+    try:
+        rows = conn.execute(
+            f"""
+            SELECT product_id, image_url
+            FROM product_images
+            WHERE product_id IN ({marks})
+            ORDER BY product_id, "{order_col}"{id_order}
+            """,
+            product_ids,
+        ).fetchall()
+        for row in rows:
+            pid = row["product_id"]
+            url = clean(row["image_url"])
+            if is_usable_image(url) and url not in result[pid] and len(result[pid]) < 5:
+                result[pid].append(url)
+    except sqlite3.Error:
+        app.logger.exception("Batch product images read error")
+    return result
+
+
 def prepare_products(conn, rows):
     products = [dict(row) for row in rows]
     ids = [product["id"] for product in products if "id" in product]
     specs = get_specs(conn, ids)
+    images_map = get_product_images_batch(conn, ids)
  
     for product in products:
         product["price"] = safe_float(product.get("price"))
@@ -413,8 +505,17 @@ def prepare_products(conn, rows):
         product["image_url"] = product_image(product)
         # search/compare/deals/related templates read product.image
         product["image"] = product["image_url"]
+        gallery = list(images_map.get(product.get("id"), []))
+        if is_usable_image(product["image_url"]) and product["image_url"] not in gallery:
+            gallery.insert(0, product["image_url"])
+        product["images"] = gallery[:5] or [product["image_url"]]
         product["specs"] = specs.get(product.get("id"), {})
+        product["specs_list"] = [
+            {"name": key, "value": val}
+            for key, val in product["specs"].items()
+        ]
         product["attributes"] = product["specs"]
+        product["savings_vs_mrp"] = round(max(0.0, mrp - price), 2)
         product["url"] = product.get("product_url") or "#"
         product["formatted_price"] = money(price)
  
@@ -434,6 +535,7 @@ def fetch_products(
     page=1,
     limit=PER_PAGE,
     extra_filters=None,
+    in_stock=False,
 ):
     conn = db()
  
@@ -449,33 +551,81 @@ def fetch_products(
                 "pages": 1,
             }
  
+        # Parse natural-language budget/rating hints like "phone under 20000".
+        effective_query = query
+        if query and extract_query_constraints:
+            parsed_q, nl_max_price, nl_min_rating = extract_query_constraints(query)
+            if parsed_q:
+                effective_query = parsed_q
+            if max_price is None and nl_max_price is not None:
+                max_price = nl_max_price
+            if min_rating is None and nl_min_rating is not None:
+                min_rating = nl_min_rating
+
         where = []
         args = []
- 
-        # Search across available product text columns.
-        if query:
+
+        # Search across available product text columns, with semantic fallback.
+        semantic_ids = []
+        if effective_query:
             searchable = [
                 col for col in (
                     "name", "brand", "category", "description"
                 )
                 if col in product_cols
             ]
- 
+
+            like_where = []
+            like_args = []
             for term in [
-                term for term in re.split(r"\s+", query) if term
+                term for term in re.split(r"\s+", effective_query) if term
             ]:
                 if searchable:
                     conditions = [
                         f'COALESCE("{col}", \'\') LIKE ?'
                         for col in searchable
                     ]
-                    where.append("(" + " OR ".join(conditions) + ")")
-                    args.extend([f"%{term}%"] * len(searchable))
+                    like_where.append("(" + " OR ".join(conditions) + ")")
+                    like_args.extend([f"%{term}%"] * len(searchable))
+
+            if semantic_search_ids and sort == "relevance" and not extra_filters:
+                semantic_ids = semantic_search_ids(
+                    DATABASE,
+                    effective_query,
+                    limit=120,
+                    max_price=max_price,
+                    min_rating=min_rating,
+                    category=category or None,
+                )
+
+            if like_where and semantic_ids:
+                placeholders = ",".join("?" for _ in semantic_ids[:60])
+                where.append(f"(({' AND '.join(like_where)}) OR id IN ({placeholders}))")
+                args.extend(like_args)
+                args.extend(semantic_ids[:60])
+            elif like_where:
+                where.extend(like_where)
+                args.extend(like_args)
+            elif semantic_ids:
+                placeholders = ",".join("?" for _ in semantic_ids[:60])
+                where.append(f"id IN ({placeholders})")
+                args.extend(semantic_ids[:60])
  
+        # Brand filter supports single string or list of selected brands.
+        if isinstance(brand, (list, tuple)):
+            brand_list = [clean(b) for b in brand if clean(b)]
+            if brand_list and "brand" in product_cols:
+                placeholders = ",".join("?" for _ in brand_list)
+                where.append(f'"brand" IN ({placeholders})')
+                args.extend(brand_list)
+            brand_for_loop = ""
+        else:
+            brand_for_loop = brand
+
         # Standard filters.
         for field, value, operator in [
             ("category", category, "="),
-            ("brand", brand, "="),
+            ("brand", brand_for_loop, "="),
             ("price", min_price, ">="),
             ("price", max_price, "<="),
             ("rating", min_rating, ">="),
@@ -487,6 +637,9 @@ def fetch_products(
             ):
                 where.append(f'"{field}" {operator} ?')
                 args.append(value)
+
+        if in_stock and "stock" in product_cols:
+            where.append('COALESCE("stock", 0) > 0')
  
         # Dynamic category filters.
         reserved_fields = {
@@ -528,7 +681,9 @@ def fetch_products(
         # Only fixed, trusted SQL order expressions are used.
         sort_options = {
             "price_asc": "price ASC",
+            "price_low": "price ASC",
             "price_desc": "price DESC",
+            "price_high": "price DESC",
             "rating": "rating DESC, reviews DESC",
             "discount": "(COALESCE(mrp, price)-price) DESC",
             "newest": "id DESC",
@@ -646,70 +801,448 @@ def get_price_history(product_id):
  
 def get_store_prices(product_id):
     conn = db()
- 
+
     try:
         if not table_exists(conn, "store_prices"):
             return []
- 
+
         cols = columns(conn, "store_prices")
- 
+
         if not {"product_id", "price"}.issubset(cols):
             return []
- 
-        rows = conn.execute(
-            """
-            SELECT *
-            FROM store_prices
-            WHERE product_id=?
-            ORDER BY price ASC
-            """,
-            (product_id,)
-        ).fetchall()
- 
+
+        has_stores = table_exists(conn, "stores")
+        if has_stores and "store_id" in cols:
+            store_name_expr = (
+                "COALESCE(NULLIF(TRIM(sp.store_name), ''), s.name, 'SmartCart Store')"
+                if "store_name" in cols
+                else "COALESCE(s.name, 'SmartCart Store')"
+            )
+            rows = conn.execute(
+                f"""
+                SELECT sp.*,
+                       {store_name_expr} AS store_name
+                FROM store_prices sp
+                LEFT JOIN stores s ON s.id = sp.store_id
+                WHERE sp.product_id=?
+                ORDER BY sp.price ASC
+                """,
+                (product_id,)
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT *
+                FROM store_prices
+                WHERE product_id=?
+                ORDER BY price ASC
+                """,
+                (product_id,)
+            ).fetchall()
+
         return [dict(row) for row in rows]
- 
+
     finally:
         conn.close()
  
  
-def price_intelligence(product, history):
+def price_intelligence(product, history, target_months=None, store_prices=None):
+    """Compute historical stats, ML monthly forecast, and best-time-to-buy signal."""
+    if forecast_monthly_prices:
+        prediction = forecast_monthly_prices(
+            current_price=product["price"],
+            history=history,
+            category=product.get("category", ""),
+            product_id=product.get("id", 0),
+            mrp=product.get("mrp"),
+            months_ahead=6,
+            target_months=target_months,
+        )
+        effective_history = prediction.get("effective_history") or history
+    else:
+        prediction = {
+            "forecast": [],
+            "best_month": None,
+            "best_savings": 0.0,
+            "best_savings_pct": 0.0,
+            "signal": "COMPARE",
+            "trend": "Not enough historical data",
+            "suggestion": "Compare available store prices before buying.",
+            "selected_prediction": None,
+            "data_source": "none",
+            "note": "Forecast model unavailable.",
+        }
+        effective_history = history
+
     prices = [
         safe_float(item.get("price"))
-        for item in history
+        for item in effective_history
         if safe_float(item.get("price")) > 0
     ]
- 
+
     if prices:
         low = min(prices)
         high = max(prices)
         average = round(statistics.mean(prices), 2)
     else:
         low = high = average = product["price"]
- 
-    if len(prices) < 3:
-        suggestion = (
-            "Historical data kam hai. "
-            "Available store prices compare karein."
-        )
-        trend = "Not enough historical data"
- 
-    elif product["price"] < average:
-        suggestion = "Current price recorded average se kam hai."
-        trend = "Below historical average"
- 
-    else:
-        suggestion = "Buy karne se pehle price track karein."
-        trend = "Compare before buying"
- 
+
+    deal_integrity = (
+        analyze_deal_integrity(product, history=effective_history, store_prices=store_prices)
+        if analyze_deal_integrity
+        else {"badge": "PRICE TRACKED", "status": "fair", "trust_score": 75, "reason": ""}
+    )
+
     return {
-        "history": history,
+        "history": effective_history,
+        "raw_history_count": len(history or []),
         "low": low,
         "high": high,
         "average": average,
-        "trend": trend,
-        "suggestion": suggestion,
-        "forecast": [],
+        "trend": prediction["trend"],
+        "signal": prediction["signal"],
+        "suggestion": prediction["suggestion"],
+        "forecast": prediction["forecast"],
+        "best_month": prediction.get("best_month"),
+        "best_savings": prediction.get("best_savings", 0.0),
+        "best_savings_pct": prediction.get("best_savings_pct", 0.0),
+        "selected_prediction": prediction.get("selected_prediction"),
+        "data_source": prediction.get("data_source", "none"),
+        "note": prediction.get("note", ""),
+        "deal_integrity": deal_integrity,
     }
+
+
+def get_cheaper_alternatives(product, limit=4):
+    """Find semantically similar, higher-rated, cheaper products to help save money."""
+    category = clean(product.get("category"))
+    price = safe_float(product.get("price"))
+    if not category or price <= 0:
+        return []
+
+    semantic_ids = []
+    if semantic_substitutes:
+        try:
+            semantic_ids = semantic_substitutes(DATABASE, product, max_price=price * 0.96, limit=limit)
+        except Exception:
+            semantic_ids = []
+
+    conn = db()
+    try:
+        rows = []
+        if semantic_ids:
+            marks = ",".join("?" for _ in semantic_ids)
+            rows = conn.execute(
+                f"SELECT * FROM products WHERE id IN ({marks}) AND price > 0 AND price < ?",
+                semantic_ids + [price],
+            ).fetchall()
+
+        if len(rows) < limit:
+            seen = {r["id"] for r in rows}
+            fallback_rows = conn.execute(
+                """
+                SELECT *
+                FROM products
+                WHERE category = ?
+                  AND id != ?
+                  AND price > 0
+                  AND price < ?
+                ORDER BY rating DESC, price ASC
+                LIMIT ?
+                """,
+                (category, product["id"], price, limit * 2),
+            ).fetchall()
+            for r in fallback_rows:
+                if r["id"] not in seen:
+                    rows.append(r)
+                    seen.add(r["id"])
+                if len(rows) >= limit:
+                    break
+
+        alternatives = prepare_products(conn, rows[:limit])
+        for alt in alternatives:
+            alt["extra_saving"] = round(max(0.0, price - alt["price"]), 2)
+        return alternatives
+    except sqlite3.Error:
+        app.logger.exception("Cheaper alternatives lookup failed")
+        return []
+    finally:
+        conn.close()
+
+
+def get_similar_different_brand_products(product, limit=8):
+    """Suggest similar products in the same category strictly from different competing brands."""
+    pid = safe_int(product.get("id"))
+    category = clean(product.get("category"))
+    brand = clean(product.get("brand"))
+    price = safe_float(product.get("price"))
+    name = clean(product.get("name"))
+
+    if not category:
+        return []
+
+    semantic_order = {}
+    if semantic_search_ids and name:
+        try:
+            sem_ids = semantic_search_ids(
+                DATABASE,
+                query=f"{name} {category}",
+                limit=80,
+                category=category,
+            )
+            semantic_order = {sid: idx for idx, sid in enumerate(sem_ids)}
+        except Exception:
+            semantic_order = {}
+
+    conn = db()
+    try:
+        rows = conn.execute(
+            """
+            SELECT *
+            FROM products
+            WHERE category = ?
+              AND id != ?
+              AND LOWER(TRIM(COALESCE(brand, ''))) != LOWER(?)
+              AND TRIM(COALESCE(brand, '')) <> ''
+            ORDER BY rating DESC, reviews DESC
+            LIMIT 120
+            """,
+            (category, pid, brand),
+        ).fetchall()
+
+        if not rows:
+            return []
+
+        candidates = prepare_products(conn, rows)
+
+        def score_candidate(item):
+            sem_rank = semantic_order.get(item["id"], 999)
+            sem_score = max(0.0, 1.0 - (sem_rank / 80.0)) if sem_rank < 999 else 0.0
+            if price > 0 and item["price"] > 0:
+                ratio = abs(item["price"] - price) / max(price, 1.0)
+                price_score = max(0.0, 1.0 - min(ratio, 1.5) / 1.5)
+            else:
+                price_score = 0.3
+            rating_score = min(1.0, item["rating"] / 5.0)
+            return (sem_score * 0.45) + (price_score * 0.35) + (rating_score * 0.20)
+
+        candidates.sort(key=score_candidate, reverse=True)
+
+        # Pick 1 top product per distinct brand first for rich cross-brand variety
+        picked = []
+        seen_brands = set()
+        seen_ids = set()
+        for item in candidates:
+            bkey = clean(item.get("brand")).lower()
+            if bkey and bkey not in seen_brands:
+                seen_brands.add(bkey)
+                seen_ids.add(item["id"])
+                picked.append(item)
+                if len(picked) >= limit:
+                    break
+
+        if len(picked) < limit:
+            for item in candidates:
+                if item["id"] not in seen_ids:
+                    seen_ids.add(item["id"])
+                    picked.append(item)
+                    if len(picked) >= limit:
+                        break
+
+        for item in picked:
+            diff = round(item["price"] - price, 2) if price > 0 else 0.0
+            item["price_diff"] = diff
+            item["abs_price_diff"] = round(abs(diff), 2)
+        return picked
+    except sqlite3.Error:
+        app.logger.exception("Different-brand similar products lookup failed")
+        return []
+    finally:
+        conn.close()
+
+
+def get_owner_key():
+    """Return a stable owner key for cart & price alerts (logged-in user or session token)."""
+    if session.get("user"):
+        return f"user:{session['user']}"
+    if "guest_token" not in session:
+        session["guest_token"] = secrets.token_hex(12)
+    return f"guest:{session['guest_token']}"
+
+
+BANK_CARD_OFFERS = {
+    "HDFC": ("HDFC Bank Card (10% off up to ₹1,500)", 0.10, 1500.0),
+    "SBI": ("SBI Card (10% off up to ₹1,250)", 0.10, 1250.0),
+    "ICICI": ("ICICI Bank Card (5% cashback up to ₹1,000)", 0.05, 1000.0),
+    "AXIS": ("Axis Bank Card (5% cashback up to ₹1,000)", 0.05, 1000.0),
+}
+
+
+def get_cart_summary(owner_key=None, target_budget=None, card_code=None):
+    """Build full Smart Cart breakdown with store split optimization, card discounts, and savings."""
+    ensure_feature_tables()
+    key = owner_key or get_owner_key()
+    conn = db()
+    try:
+        rows = conn.execute(
+            """
+            SELECT ci.product_id, ci.quantity
+            FROM cart_items ci
+            WHERE ci.owner_key = ?
+            ORDER BY ci.id DESC
+            """,
+            (key,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    items = []
+    total_mrp = 0.0
+    total_listed = 0.0
+    total_best_store = 0.0
+    total_best_future = 0.0
+    single_store_totals = {}
+
+    for row in rows:
+        product = get_product(row["product_id"])
+        if not product:
+            continue
+        qty = max(1, safe_int(row["quantity"], 1))
+        stores = get_store_prices(product["id"])
+        history = get_price_history(product["id"])
+        intel = price_intelligence(product, history, target_months=3, store_prices=stores)
+
+        cheapest_store = None
+        best_unit_price = product["price"]
+        item_store_map = {}
+        if stores:
+            valid = [s for s in stores if safe_float(s.get("price")) > 0]
+            for s in valid:
+                sname = s.get("store_name") or s.get("name") or "SmartCart Store"
+                item_store_map[sname] = safe_float(s["price"])
+            if valid:
+                cheapest_entry = min(valid, key=lambda s: safe_float(s["price"]))
+                cheapest_store = cheapest_entry.get("store_name") or cheapest_entry.get("name") or "Best Store"
+                best_unit_price = min(product["price"], safe_float(cheapest_entry["price"]))
+
+        for sname in ("Amazon India", "Flipkart", "Myntra", "Ajio", "Nykaa", "Meesho", "Croma"):
+            unit_for_store = item_store_map.get(sname, product["price"])
+            single_store_totals[sname] = round(
+                single_store_totals.get(sname, 0.0) + (unit_for_store * qty),
+                2,
+            )
+
+        best_month = intel.get("best_month") or {}
+        future_unit_price = min(
+            best_unit_price,
+            safe_float(best_month.get("price"), best_unit_price),
+        )
+
+        line_mrp = product["mrp"] * qty
+        line_listed = product["price"] * qty
+        line_best_store = best_unit_price * qty
+        line_best_future = future_unit_price * qty
+
+        total_mrp += line_mrp
+        total_listed += line_listed
+        total_best_store += line_best_store
+        total_best_future += line_best_future
+
+        items.append({
+            "product": product,
+            "quantity": qty,
+            "cheapest_store": cheapest_store,
+            "best_store_unit": round(best_unit_price, 2),
+            "store_saving": round(max(0.0, line_listed - line_best_store), 2),
+            "line_total": round(line_listed, 2),
+            "line_best_store": round(line_best_store, 2),
+            "intelligence": intel,
+            "alternatives": get_cheaper_alternatives(product, limit=2),
+        })
+
+    mrp_savings = round(max(0.0, total_mrp - total_listed), 2)
+    store_extra_savings = round(max(0.0, total_listed - total_best_store), 2)
+    timing_extra_savings = round(max(0.0, total_best_store - total_best_future), 2)
+
+    card_key = clean(card_code).upper()
+    card_discount = 0.0
+    card_label = ""
+    if card_key in BANK_CARD_OFFERS and total_best_store > 0:
+        card_label, pct, cap = BANK_CARD_OFFERS[card_key]
+        card_discount = round(min(cap, total_best_store * pct), 2)
+
+    final_after_card = round(max(0.0, total_best_store - card_discount), 2)
+    over_budget = (
+        round(max(0.0, final_after_card - safe_float(target_budget)), 2)
+        if target_budget and safe_float(target_budget) > 0
+        else 0.0
+    )
+
+    best_single_store = (
+        min(single_store_totals.items(), key=lambda kv: kv[1])
+        if single_store_totals and items
+        else None
+    )
+
+    return {
+        "items": items,
+        "item_count": sum(item["quantity"] for item in items),
+        "total_mrp": round(total_mrp, 2),
+        "total_listed": round(total_listed, 2),
+        "total_best_store": round(total_best_store, 2),
+        "total_best_future": round(total_best_future, 2),
+        "mrp_savings": mrp_savings,
+        "store_extra_savings": store_extra_savings,
+        "timing_extra_savings": timing_extra_savings,
+        "card_code": card_key,
+        "card_label": card_label,
+        "card_discount": card_discount,
+        "final_after_card": final_after_card,
+        "single_store_totals": single_store_totals,
+        "best_single_store": best_single_store,
+        "split_vs_single_saving": (
+            round(max(0.0, best_single_store[1] - total_best_store), 2)
+            if best_single_store
+            else 0.0
+        ),
+        "total_possible_savings": round(
+            mrp_savings + store_extra_savings + timing_extra_savings + card_discount, 2
+        ),
+        "target_budget": safe_float(target_budget) if target_budget else None,
+        "over_budget": over_budget,
+    }
+
+
+def get_user_counts():
+    """Return cart item count and active price alert count for the navbar."""
+    if not os.path.exists(DATABASE):
+        return 0, 0
+    owner = (
+        f"user:{session['user']}"
+        if session.get("user")
+        else (f"guest:{session['guest_token']}" if session.get("guest_token") else None)
+    )
+    if not owner:
+        return 0, 0
+    conn = db()
+    try:
+        cart_count = 0
+        alert_count = 0
+        if table_exists(conn, "cart_items"):
+            cart_count = conn.execute(
+                "SELECT COALESCE(SUM(quantity), 0) FROM cart_items WHERE owner_key = ?",
+                (owner,),
+            ).fetchone()[0]
+        if table_exists(conn, "price_alerts"):
+            alert_count = conn.execute(
+                "SELECT COUNT(*) FROM price_alerts WHERE owner_key = ?",
+                (owner,),
+            ).fetchone()[0]
+        return safe_int(cart_count), safe_int(alert_count)
+    except sqlite3.Error:
+        return 0, 0
+    finally:
+        conn.close()
  
  
 # =========================================================
@@ -799,17 +1332,21 @@ def login_required(view):
 @app.context_processor
 def inject_globals():
     count = 0
- 
+
     if os.path.exists(DATABASE):
         try:
             count = get_product_count()
         except Exception:
             app.logger.exception("Product count unavailable")
- 
+
+    cart_count, alert_count = get_user_counts()
+
     return {
         "current_user": session.get("user"),
         "money": money,
         "product_count": count,
+        "cart_count": cart_count,
+        "alert_count": alert_count,
         "now": datetime.now(),
     }
  
@@ -855,37 +1392,43 @@ def index():
 def search():
     query = clean(request.args.get("q"))
     category = clean(request.args.get("category"))
-    brand = clean(request.args.get("brand"))
+    subcategory = clean(request.args.get("subcategory"))
+    selected_brands = [
+        clean(b) for b in request.args.getlist("brand") if clean(b)
+    ]
+    brand = selected_brands[0] if len(selected_brands) == 1 else ""
     sort = clean(request.args.get("sort", "relevance"))
- 
+
     min_price = request.args.get("min_price", type=float)
     max_price = request.args.get("max_price", type=float)
-    rating = request.args.get("rating", type=float)
+    rating = (
+        request.args.get("min_rating", type=float)
+        or request.args.get("rating", type=float)
+    )
+    in_stock = bool(clean(request.args.get("stock")))
     page = request.args.get("page", 1, type=int)
- 
-    # Dynamic filters ke liye selected values hamesha define honge.
+
     selected_filter_values = {
         key: request.args.getlist(key)
         for key in request.args.keys()
     }
- 
-    # Standard parameters ko dynamic filters se alag rakho.
+
     reserved = {
-        "q", "category", "brand", "sort",
-        "min_price", "max_price", "rating",
-        "page", "id", "ids",
+        "q", "category", "subcategory", "brand", "sort",
+        "min_price", "max_price", "rating", "min_rating",
+        "stock", "page", "id", "ids",
     }
- 
+
     extra_filters = {
         key: request.args.getlist(key)
         for key in request.args.keys()
         if key not in reserved
     }
- 
+
     result = fetch_products(
         query=query,
         category=category,
-        brand=brand,
+        brand=selected_brands if selected_brands else "",
         min_price=min_price,
         max_price=max_price,
         min_rating=rating,
@@ -893,20 +1436,26 @@ def search():
         page=page,
         limit=PER_PAGE,
         extra_filters=extra_filters,
+        in_stock=in_stock,
     )
- 
+
     category_data, dynamic_filters = get_dynamic_filter_data(
-        category
+        category,
+        subcategory,
     )
- 
+
     return render_template(
         "search.html",
         **result,
+        total_results=result["total"],
+        total_pages=result["pages"],
         query=query,
         q=query,
         category=category,
+        subcategory=subcategory,
         selected_category=category,
         brand=brand,
+        brands=category_data.get("brands", []),
         sort=sort,
         categories=get_categories(),
         category_data=category_data,
@@ -917,99 +1466,150 @@ def search():
         max_price=max_price,
         rating=rating,
     )
- 
- 
+
+
 # =========================================================
 # PRODUCT DETAIL
 # =========================================================
- 
+
 @app.route("/product/<int:product_id>")
 def product_detail(product_id):
     product = get_product(product_id)
- 
+
     if not product:
         abort(404)
- 
-    related = fetch_products(
-        category=product.get("category", ""),
-        sort="rating",
-        limit=8,
-    )["products"]
- 
-    related = [
-        item for item in related
-        if item["id"] != product_id
-    ][:6]
- 
+
+    target_months = request.args.get("months", default=3, type=int)
+    target_months = max(0, min(12, target_months))
+
+    different_brand_products = get_similar_different_brand_products(product, limit=8)
+    if different_brand_products:
+        related = different_brand_products
+    else:
+        related = fetch_products(
+            category=product.get("category", ""),
+            sort="rating",
+            limit=8,
+        )["products"]
+        related = [
+            item for item in related
+            if item["id"] != product_id
+        ][:6]
+
     history = get_price_history(product_id)
-    intelligence = price_intelligence(product, history)
     store_prices = get_store_prices(product_id)
- 
+    intelligence = price_intelligence(
+        product,
+        history,
+        target_months=target_months,
+        store_prices=store_prices,
+    )
+
+    value_analysis = (
+        analyze_product_value(product, store_prices=store_prices, intelligence=intelligence)
+        if analyze_product_value
+        else {}
+    )
+    alternatives = get_cheaper_alternatives(product, limit=4)
+
     return render_template(
         "product_detail.html",
         product=product,
+        images=product.get("images", []),
         related_products=related,
         related=related,
-        history=history,
-        price_history=history,
+        different_brand_products=different_brand_products,
+        history=intelligence["history"],
+        price_history=intelligence["history"],
+        forecast=intelligence["forecast"],
+        prediction_available=bool(intelligence["forecast"]),
         store_prices=store_prices,
         stores=store_prices,
         intelligence=intelligence,
         price_intelligence=intelligence,
-        specs=product.get("specs", {}),
+        price_data=intelligence,
+        value_analysis=value_analysis,
+        alternatives=alternatives,
+        target_months=target_months,
+        specs=product.get("specs_list", []),
     )
- 
- 
+
+
 # =========================================================
 # COMPARE 2–4 PRODUCTS
 # =========================================================
- 
+
 def requested_product_ids():
     raw_ids = (
         request.args.getlist("id")
         + clean(request.args.get("ids")).split(",")
     )
- 
+
     ids = []
- 
+
     for raw in raw_ids:
         product_id = safe_int(raw)
- 
+
         if product_id > 0 and product_id not in ids:
             ids.append(product_id)
- 
+
+    if not ids and session.get("compare_ids"):
+        for raw in session.get("compare_ids", []):
+            product_id = safe_int(raw)
+            if product_id > 0 and product_id not in ids:
+                ids.append(product_id)
+
     return ids[:4]
- 
- 
+
+
 @app.route("/compare")
 def compare():
     ids = requested_product_ids()
- 
+    if ids:
+        session["compare_ids"] = ids
+
     products = [
         product
         for product in (get_product(pid) for pid in ids)
         if product
     ]
- 
+    store_comparisons = [
+        {"product_id": p["id"], "stores": get_store_prices(p["id"])}
+        for p in products
+    ]
+
     return render_template(
         "compare.html",
         products=products,
+        store_comparisons=store_comparisons,
         categories=get_categories(),
     )
- 
- 
+
+
 @app.route("/add-to-compare/<int:product_id>")
 def add_to_compare(product_id):
     if not get_product(product_id):
         abort(404)
- 
+
     ids = requested_product_ids()
- 
+
     if product_id not in ids:
         ids.append(product_id)
- 
+
+    ids = ids[:4]
+    session["compare_ids"] = ids
+
     return redirect(
-        url_for("compare", id=ids[:4])
+        url_for("compare", ids=",".join(str(i) for i in ids))
+    )
+
+
+@app.route("/remove-from-compare/<int:product_id>")
+def remove_from_compare(product_id):
+    ids = [i for i in requested_product_ids() if i != product_id]
+    session["compare_ids"] = ids
+    return redirect(
+        url_for("compare", ids=",".join(str(i) for i in ids)) if ids else url_for("compare")
     )
  
  
@@ -1294,16 +1894,30 @@ def api_stores(product_id):
 @app.route("/api/products/<int:product_id>/forecast")
 def api_forecast(product_id):
     product = get_product(product_id)
- 
+
     if not product:
         return jsonify(
             success=False,
             message="Product not found",
         ), 404
- 
+
+    target_months = request.args.get("months", default=3, type=int)
+    target_months = max(0, min(12, target_months))
+
     history = get_price_history(product_id)
-    insights = price_intelligence(product, history)
- 
+    store_prices = get_store_prices(product_id)
+    insights = price_intelligence(
+        product,
+        history,
+        target_months=target_months,
+        store_prices=store_prices,
+    )
+    value_analysis = (
+        analyze_product_value(product, store_prices=store_prices, intelligence=insights)
+        if analyze_product_value
+        else {}
+    )
+
     return jsonify(
         success=True,
         product_id=product_id,
@@ -1313,9 +1927,345 @@ def api_forecast(product_id):
         high=insights["high"],
         average=insights["average"],
         trend=insights["trend"],
+        signal=insights["signal"],
         suggestion=insights["suggestion"],
         forecast=insights["forecast"],
+        best_month=insights["best_month"],
+        best_savings=insights["best_savings"],
+        best_savings_pct=insights["best_savings_pct"],
+        selected_prediction=insights["selected_prediction"],
+        deal_integrity=insights.get("deal_integrity"),
+        data_source=insights["data_source"],
+        note=insights["note"],
+        value_analysis=value_analysis,
     )
+
+
+# =========================================================
+# AI SHOPPING COPILOT, LIST-TO-CART & MODEL EVALUATION
+# =========================================================
+
+@app.route("/copilot")
+def copilot_page():
+    return render_template(
+        "copilot.html",
+        categories=get_categories(),
+    )
+
+
+@app.route("/api/copilot", methods=["POST"])
+def api_copilot():
+    if not build_copilot_bundle:
+        return jsonify(success=False, message="Copilot unavailable"), 500
+    data = request.get_json(silent=True) or request.form
+    prompt = clean(data.get("prompt"))
+    budget = safe_float(data.get("budget"), 0.0) or None
+    result = build_copilot_bundle(
+        DATABASE,
+        fetch_product_fn=get_product,
+        store_prices_fn=get_store_prices,
+        forecast_fn=price_intelligence,
+        prompt=prompt,
+        budget=budget,
+    )
+    status = 200 if result.get("success") else 400
+    return jsonify(result), status
+
+
+@app.route("/api/list-to-cart", methods=["POST"])
+def api_list_to_cart():
+    if not parse_shopping_list:
+        return jsonify(success=False, message="List parser unavailable"), 500
+    data = request.get_json(silent=True) or request.form
+    raw_text = clean(data.get("list_text"))
+    auto_add = bool(data.get("auto_add", True))
+    matches = parse_shopping_list(DATABASE, get_product, raw_text)
+    if not matches:
+        return jsonify(success=False, message="Could not match any products from your list."), 400
+
+    if auto_add:
+        ensure_feature_tables()
+        owner = get_owner_key()
+        conn = db()
+        try:
+            for item in matches:
+                conn.execute(
+                    """
+                    INSERT INTO cart_items (owner_key, product_id, quantity)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(owner_key, product_id)
+                    DO UPDATE SET quantity = MIN(99, cart_items.quantity + excluded.quantity)
+                    """,
+                    (owner, item["product"]["id"], item["quantity"]),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+    cart_count, _ = get_user_counts()
+    return jsonify(
+        success=True,
+        matched_count=len(matches),
+        items=matches,
+        cart_count=cart_count,
+    )
+
+
+@app.route("/api/model-metrics")
+def api_model_metrics():
+    if not evaluate_forecast_accuracy:
+        return jsonify(success=False, message="Evaluation module unavailable"), 500
+    metrics = evaluate_forecast_accuracy(DATABASE, sample_limit=60)
+    return jsonify(success=True, **metrics)
+
+
+# =========================================================
+# SMART CART & MONEY SAVER ROUTES
+# =========================================================
+
+@app.route("/cart")
+def smart_cart():
+    budget = request.args.get("budget", type=float)
+    card = clean(request.args.get("card"))
+    if budget is not None and budget > 0:
+        session["target_budget"] = budget
+    if "card" in request.args:
+        session["card_code"] = card
+    saved_budget = budget or session.get("target_budget")
+    saved_card = card if "card" in request.args else session.get("card_code")
+    summary = get_cart_summary(target_budget=saved_budget, card_code=saved_card)
+    return render_template(
+        "cart.html",
+        cart=summary,
+        card_offers=BANK_CARD_OFFERS,
+        categories=get_categories(),
+    )
+
+
+@app.route("/cart/add/<int:product_id>", methods=["POST", "GET"])
+def add_to_cart_route(product_id):
+    if not get_product(product_id):
+        abort(404)
+    ensure_feature_tables()
+    owner = get_owner_key()
+    qty = max(1, min(99, safe_int(request.values.get("quantity"), 1)))
+    conn = db()
+    try:
+        conn.execute(
+            """
+            INSERT INTO cart_items (owner_key, product_id, quantity)
+            VALUES (?, ?, ?)
+            ON CONFLICT(owner_key, product_id)
+            DO UPDATE SET quantity = MIN(99, cart_items.quantity + excluded.quantity)
+            """,
+            (owner, product_id, qty),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.is_json:
+        cart_count, _ = get_user_counts()
+        return jsonify(success=True, cart_count=cart_count)
+
+    flash("Product added to Smart Cart!", "success")
+    return redirect(request.referrer or url_for("smart_cart"))
+
+
+@app.route("/api/cart", methods=["GET"])
+def api_cart():
+    summary = get_cart_summary(target_budget=session.get("target_budget"))
+    return jsonify(success=True, **summary)
+
+
+@app.route("/api/cart/add", methods=["POST"])
+def api_cart_add():
+    data = request.get_json(silent=True) or request.form
+    product_id = safe_int(data.get("product_id"))
+    qty = max(1, min(99, safe_int(data.get("quantity"), 1)))
+    if not product_id or not get_product(product_id):
+        return jsonify(success=False, message="Product not found"), 404
+
+    ensure_feature_tables()
+    owner = get_owner_key()
+    conn = db()
+    try:
+        conn.execute(
+            """
+            INSERT INTO cart_items (owner_key, product_id, quantity)
+            VALUES (?, ?, ?)
+            ON CONFLICT(owner_key, product_id)
+            DO UPDATE SET quantity = MIN(99, cart_items.quantity + excluded.quantity)
+            """,
+            (owner, product_id, qty),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    cart_count, _ = get_user_counts()
+    return jsonify(success=True, cart_count=cart_count, message="Added to Smart Cart")
+
+
+@app.route("/api/cart/update", methods=["POST"])
+def api_cart_update():
+    data = request.get_json(silent=True) or request.form
+    product_id = safe_int(data.get("product_id"))
+    qty = safe_int(data.get("quantity"), 1)
+    ensure_feature_tables()
+    owner = get_owner_key()
+    conn = db()
+    try:
+        if qty <= 0:
+            conn.execute(
+                "DELETE FROM cart_items WHERE owner_key = ? AND product_id = ?",
+                (owner, product_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE cart_items SET quantity = ? WHERE owner_key = ? AND product_id = ?",
+                (min(99, qty), owner, product_id),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    if request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        cart_count, _ = get_user_counts()
+        return jsonify(success=True, cart_count=cart_count)
+    return redirect(url_for("smart_cart"))
+
+
+@app.route("/api/cart/remove", methods=["POST"])
+def api_cart_remove():
+    data = request.get_json(silent=True) or request.form
+    product_id = safe_int(data.get("product_id"))
+    ensure_feature_tables()
+    owner = get_owner_key()
+    conn = db()
+    try:
+        conn.execute(
+            "DELETE FROM cart_items WHERE owner_key = ? AND product_id = ?",
+            (owner, product_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    if request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        cart_count, _ = get_user_counts()
+        return jsonify(success=True, cart_count=cart_count)
+    flash("Removed item from Smart Cart.", "info")
+    return redirect(url_for("smart_cart"))
+
+
+# =========================================================
+# PRICE DROP ALERTS
+# =========================================================
+
+@app.route("/alerts")
+def price_alerts_page():
+    ensure_feature_tables()
+    owner = get_owner_key()
+    conn = db()
+    try:
+        rows = conn.execute(
+            """
+            SELECT id, product_id, target_price, contact, created_at
+            FROM price_alerts
+            WHERE owner_key = ?
+            ORDER BY id DESC
+            """,
+            (owner,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    alerts = []
+    for row in rows:
+        product = get_product(row["product_id"])
+        if not product:
+            continue
+        stores = get_store_prices(product["id"])
+        best_now = min(
+            [product["price"]] + [safe_float(s.get("price")) for s in stores if safe_float(s.get("price")) > 0]
+        )
+        target = safe_float(row["target_price"])
+        alerts.append({
+            "id": row["id"],
+            "product": product,
+            "target_price": target,
+            "best_now": round(best_now, 2),
+            "triggered": best_now <= target,
+            "contact": row["contact"],
+            "created_at": row["created_at"],
+        })
+
+    return render_template(
+        "alerts.html",
+        alerts=alerts,
+        categories=get_categories(),
+    )
+
+
+@app.route("/api/alerts", methods=["POST"])
+def api_create_alert():
+    data = request.get_json(silent=True) or request.form
+    product_id = safe_int(data.get("product_id"))
+    target_price = safe_float(data.get("target_price"))
+    contact = clean(data.get("contact")) or clean(session.get("user"))
+
+    product = get_product(product_id)
+    if not product:
+        return jsonify(success=False, message="Product not found"), 404
+    if target_price <= 0:
+        return jsonify(success=False, message="Enter a valid target price"), 400
+
+    ensure_feature_tables()
+    owner = get_owner_key()
+    conn = db()
+    try:
+        conn.execute(
+            """
+            INSERT INTO price_alerts (owner_key, product_id, target_price, contact)
+            VALUES (?, ?, ?, ?)
+            """,
+            (owner, product_id, target_price, contact),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    _, alert_count = get_user_counts()
+    triggered = product["price"] <= target_price
+    msg = (
+        f"Good news! Price is already ₹{product['price']:,.0f} (at/below your target ₹{target_price:,.0f})."
+        if triggered
+        else f"Price alert set for ₹{target_price:,.0f}!"
+    )
+    if request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return jsonify(success=True, message=msg, triggered=triggered, alert_count=alert_count)
+    flash(msg, "success")
+    return redirect(request.referrer or url_for("price_alerts_page"))
+
+
+@app.route("/api/alerts/<int:alert_id>/delete", methods=["POST"])
+def api_delete_alert(alert_id):
+    ensure_feature_tables()
+    owner = get_owner_key()
+    conn = db()
+    try:
+        conn.execute(
+            "DELETE FROM price_alerts WHERE id = ? AND owner_key = ?",
+            (alert_id, owner),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    if request.is_json or request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return jsonify(success=True)
+    flash("Price alert removed.", "info")
+    return redirect(url_for("price_alerts_page"))
  
  
 # =========================================================
@@ -1531,6 +2481,7 @@ if __name__ == "__main__":
  
     app.run(
         debug=True,
+        use_reloader=False,
         host="127.0.0.1",
         port=5000,
     )

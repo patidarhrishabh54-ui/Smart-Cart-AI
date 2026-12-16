@@ -105,6 +105,28 @@
                     </span>
                 </a>
 
+                <a href="{{ url_for('price_alerts_page') }}"
+                   class="header-action">
+
+                    <span class="action-icon" aria-hidden="true">🔔</span>
+
+                    <span>
+                        <small>Price</small>
+                        <strong>Alerts (<span data-alert-count>{{ alert_count|default(0) }}</span>)</strong>
+                    </span>
+                </a>
+
+                <a href="{{ url_for('smart_cart') }}"
+                   class="header-action">
+
+                    <span class="action-icon" aria-hidden="true">🛒</span>
+
+                    <span>
+                        <small>Smart</small>
+                        <strong>Cart (<span data-cart-count>{{ cart_count|default(0) }}</span>)</strong>
+                    </span>
+                </a>
+
                 <a href="{{ url_for('auth') }}"
                    class="account-button">
 
@@ -194,7 +216,7 @@
                     Top Rated
                 </a>
 
-                <a href="{{ url_for('search', sort='price_low') }}"
+                <a href="{{ url_for('search', sort='price_asc') }}"
                    class="nav-link">
                     Best Prices
                 </a>
@@ -202,6 +224,18 @@
                 <a href="{{ url_for('deals') }}"
                    class="nav-link nav-deal">
                     Deals
+                </a>
+
+                <a href="{{ url_for('smart_cart') }}" class="nav-link">
+                    Smart Cart
+                </a>
+
+                <a href="{{ url_for('copilot_page') }}" class="nav-link">
+                    AI Copilot
+                </a>
+
+                <a href="{{ url_for('price_alerts_page') }}" class="nav-link">
+                    Price Alerts
                 </a>
 
                 <a href="{{ url_for('about') }}" class="nav-link">
@@ -355,6 +389,11 @@
         <a href="{{ url_for('deals') }}">
             <span aria-hidden="true">%</span>
             Deals
+        </a>
+
+        <a href="{{ url_for('smart_cart') }}">
+            <span aria-hidden="true">🛒</span>
+            Cart (<span data-cart-count>{{ cart_count|default(0) }}</span>)
         </a>
 
         <a href="{{ url_for('auth') }}">

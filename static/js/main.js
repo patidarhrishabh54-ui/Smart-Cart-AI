@@ -310,8 +310,10 @@
                     after > before &&
                     addButton.dataset.compareRedirect === "true"
                 ) {
+                    const dest = addButton.dataset.compareUrl || "/compare";
+                    const sep = dest.includes("?") ? "&" : "?";
                     window.location.href =
-                        addButton.dataset.compareUrl || "/compare";
+                        dest + sep + "ids=" + encodeURIComponent(getCompareItems().join(","));
                 }
 
                 return;
@@ -332,13 +334,45 @@
             if (openButton) {
                 event.preventDefault();
 
-                if (getCompareItems().length === 0) {
+                const items = getCompareItems();
+                if (items.length === 0) {
                     showToast("Add a product before comparing.");
                     return;
                 }
 
+                const dest = openButton.dataset.compareUrl || "/compare";
+                const sep = dest.includes("?") ? "&" : "?";
                 window.location.href =
-                    openButton.dataset.compareUrl || "/compare";
+                    dest + sep + "ids=" + encodeURIComponent(items.join(","));
+            }
+
+            const cartBtn = event.target.closest("[data-cart-add]");
+            if (cartBtn) {
+                event.preventDefault();
+                const productId = cartBtn.getAttribute("data-cart-add");
+                if (!productId) return;
+                fetch("/api/cart/add", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-Requested-With": "XMLHttpRequest"
+                    },
+                    body: JSON.stringify({ product_id: Number(productId), quantity: 1 })
+                })
+                .then(function (res) { return res.json(); })
+                .then(function (data) {
+                    if (data && data.success) {
+                        document.querySelectorAll("[data-cart-count]").forEach(function (el) {
+                            el.textContent = String(data.cart_count || 0);
+                        });
+                        showToast("Added to Smart Cart!");
+                    } else {
+                        showToast((data && data.message) || "Unable to add to Smart Cart.");
+                    }
+                })
+                .catch(function () {
+                    showToast("Unable to add to Smart Cart.");
+                });
             }
         });
 
@@ -379,16 +413,60 @@
        ----------------------------------------------------- */
 
     function initProductCards() {
+        const reduced = window.matchMedia &&
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
         document.querySelectorAll(
-            ".product-card, .luxury-product-card"
+            ".product-card, .luxury-product-card, .search-product-card, .related-card"
         ).forEach(function (card) {
             card.addEventListener("mouseenter", function () {
                 card.classList.add("is-hovered");
             });
 
+            if (!reduced) {
+                card.addEventListener("pointermove", function (event) {
+                    const rect = card.getBoundingClientRect();
+                    if (!rect.width || !rect.height) return;
+                    const px = (event.clientX - rect.left) / rect.width;
+                    const py = (event.clientY - rect.top) / rect.height;
+                    const rx = (0.5 - py) * 7.5;
+                    const ry = (px - 0.5) * 9.0;
+                    card.style.transform =
+                        "perspective(900px) rotateX(" + rx.toFixed(2) + "deg) " +
+                        "rotateY(" + ry.toFixed(2) + "deg) translateY(-4px)";
+                    card.style.setProperty("--mx", (px * 100).toFixed(1) + "%");
+                    card.style.setProperty("--my", (py * 100).toFixed(1) + "%");
+                });
+            }
+
             card.addEventListener("mouseleave", function () {
                 card.classList.remove("is-hovered");
+                card.style.transform = "";
             });
+
+            // Multi-image dot switcher on product cards (if 3-5 images are attached)
+            const dots = card.querySelectorAll("[data-card-dot]");
+            const img = card.querySelector("img");
+            if (dots.length && img) {
+                dots.forEach(function (dot) {
+                    dot.addEventListener("mouseenter", function () {
+                        const nextSrc = dot.getAttribute("data-card-dot");
+                        if (!nextSrc || img.src === nextSrc) return;
+                        img.src = nextSrc;
+                        dots.forEach(function (d) { d.classList.remove("is-active"); });
+                        dot.classList.add("is-active");
+                    });
+                    dot.addEventListener("click", function (ev) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        const nextSrc = dot.getAttribute("data-card-dot");
+                        if (!nextSrc) return;
+                        img.src = nextSrc;
+                        dots.forEach(function (d) { d.classList.remove("is-active"); });
+                        dot.classList.add("is-active");
+                    });
+                });
+            }
         });
     }
 
@@ -706,6 +784,7 @@
         addCompare: addCompareItem,
         getCompare: getCompareItems,
         updateCompareBar: updateCompareBar,
+        renderPriceChart: renderPriceChart,
         showToast: showToast
     };
 
