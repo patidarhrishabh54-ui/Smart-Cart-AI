@@ -38,6 +38,7 @@ def load_env_file(path):
  
  
 load_env_file(os.path.join(BASE_DIR, ".env"))
+DATABASE = os.environ.get("SMARTCART_DB_PATH", DATABASE)
  
 app = Flask(__name__)
 app.secret_key = (
@@ -46,6 +47,17 @@ app.secret_key = (
     or "change-this-secret-before-production"
 )
 app.config["JSON_SORT_KEYS"] = False
+if os.environ.get("SMARTCART_PUBLIC_DEMO") == "1":
+    app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True,
+                      SESSION_COOKIE_SAMESITE="Lax")
+
+
+@app.before_request
+def disable_demo_auth_on_public_host():
+    # The local OTP flow exposes codes to the client and is unsuitable for public login.
+    if os.environ.get("SMARTCART_PUBLIC_DEMO") == "1" and request.endpoint in ("auth", "verify_otp"):
+        return "Login is disabled in the public demo.", 503
+
  
 PER_PAGE = 24
 PLACEHOLDER = "/static/images/products/product-placeholder.svg"
@@ -1350,6 +1362,7 @@ def inject_globals():
 
     return {
         "current_user": session.get("user"),
+        "public_demo": os.environ.get("SMARTCART_PUBLIC_DEMO") == "1",
         "money": money,
         "product_count": count,
         "cart_count": cart_count,

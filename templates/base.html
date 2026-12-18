@@ -127,6 +127,7 @@
                     </span>
                 </a>
 
+                {% if not public_demo %}
                 <a href="{{ url_for('auth') }}"
                    class="account-button">
 
@@ -138,6 +139,7 @@
                         Sign in
                     {% endif %}
                 </a>
+                {% endif %}
 
             </div>
         </div>
@@ -351,8 +353,12 @@
 
             <div class="footer-column">
                 <h4>Account</h4>
+                {% if not public_demo %}
                 <a href="{{ url_for('auth') }}">Sign In</a>
                 <a href="{{ url_for('auth') }}">Create Account</a>
+                {% else %}
+                <span>Public demo</span>
+                {% endif %}
                 <a href="{{ url_for('about') }}">Help</a>
             </div>
 
