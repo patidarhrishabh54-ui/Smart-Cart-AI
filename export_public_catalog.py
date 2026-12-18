@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 TABLES = (
     "products", "price_history", "stores", "store_prices", "product_specs",
-    "product_categories", "product_attributes", "product_variants", "product_colors",
+    "product_categories", "product_attributes", "product_variants", "product_colors", "product_images",
 )
 
 
@@ -31,9 +31,9 @@ def main():
                     placeholders = ",".join("?" for _ in columns)
                     rows = source.execute(f'SELECT {names} FROM "{table}"')
                     if table == "products":
-                        # Local image files are not distributed with the public demo.
+                        # Retain product image paths and omit free-text reviews.
                         rows = (
-                            tuple("" if col in ("image", "review_text") else value
+                            tuple("" if col == "review_text" else value
                                   for col, value in zip(columns, row))
                             for row in rows
                         )

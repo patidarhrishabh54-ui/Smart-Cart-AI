@@ -2,8 +2,8 @@
 
 The repository includes a Render Blueprint in `render.yaml`. The public catalog
 seed contains product data only. Account, OTP, cart and alert records are excluded.
-Product photos stored only on the local PC are replaced by category illustrations
-in the hosted demo.
+Product photos in `static/images/products/real/` are included in the hosted demo.
+Ensure you have permission to publish the photos. Missing images use a category illustration.
 
 1. Push the repository to GitHub.
 2. Sign in at https://dashboard.render.com and choose **New > Blueprint**.

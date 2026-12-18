@@ -8,7 +8,6 @@ __pycache__/
 *.db-*
 *.sqlite*
 serpapi_cache/
-static/images/products/real/
 .pytest_cache/
 
 !data/public_catalog.sqlite.gz
