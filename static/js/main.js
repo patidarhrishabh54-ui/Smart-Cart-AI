@@ -558,7 +558,7 @@
     function getLabel(item, index) {
         if (item && typeof item === "object") {
             return String(
-                item.month || item.date || item.label ||
+                (item.is_current ? item.label : null) || item.month || item.date || item.label ||
                 item.period || index + 1
             );
         }
@@ -572,7 +572,10 @@
         return data.map(function (item, index) {
             return {
                 label: getLabel(item, index),
-                price: getPrice(item)
+                price: getPrice(item),
+                low: item && typeof item === "object" ? getPrice(item.low_est) : null,
+                high: item && typeof item === "object" ? getPrice(item.high_est) : null,
+                isCurrent: Boolean(item && item.is_current)
             };
         }).filter(function (item) {
             return item.price !== null && item.price >= 0;
@@ -599,15 +602,18 @@
             return;
         }
 
-        const width = 900;
-        const height = 340;
-        const pad = { top: 30, right: 25, bottom: 55, left: 75 };
+        const width = 1000;
+        const height = 390;
+        const pad = { top: 24, right: 28, bottom: 58, left: 82 };
         const plotWidth = width - pad.left - pad.right;
         const plotHeight = height - pad.top - pad.bottom;
 
-        const prices = data.map(function (item) {
-            return item.price;
-        });
+        const prices = data.reduce(function (values, item) {
+            values.push(item.price);
+            if (item.low !== null) values.push(item.low);
+            if (item.high !== null) values.push(item.high);
+            return values;
+        }, []);
 
         let min = Math.min(...prices);
         let max = Math.max(...prices);
@@ -617,7 +623,7 @@
             max = max * 1.1 || 1;
         }
 
-        const extra = (max - min) * 0.12;
+        const extra = (max - min) * 0.16;
         min = Math.max(0, min - extra);
         max += extra;
 
@@ -632,71 +638,118 @@
                 (1 - (price - min) / (max - min)) * plotHeight;
         }
 
-        function points(items, offset) {
-            return items.map(function (item, index) {
-                return x(index + offset).toFixed(1) + "," +
-                    y(item.price).toFixed(1);
-            }).join(" ");
+        function coordinate(index, value) {
+            return x(index).toFixed(1) + "," + y(value).toFixed(1);
         }
 
-        let svg = '<svg viewBox="0 0 ' + width + " " + height +
-            '" width="100%" role="img" aria-label="Price history and forecast">';
+        let svg = '<svg class="price-chart-svg" viewBox="0 0 ' + width + " " + height +
+            '" width="100%" role="img" aria-label="Recorded product prices and product-specific price trend forecast">' +
+            '<defs>' +
+            '<linearGradient id="priceHistoryFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#4f46e5" stop-opacity=".20"/><stop offset="100%" stop-color="#4f46e5" stop-opacity=".01"/></linearGradient>' +
+            '<linearGradient id="priceForecastFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#f59e0b" stop-opacity=".20"/><stop offset="100%" stop-color="#f59e0b" stop-opacity=".04"/></linearGradient>' +
+            '</defs>';
 
         for (let i = 0; i <= 4; i++) {
-            const lineY = pad.top + i / 4 * plotHeight;
-            const value = max - i / 4 * (max - min);
+            const ratio = i / 4;
+            const lineY = pad.top + ratio * plotHeight;
+            const value = max - ratio * (max - min);
 
             svg += '<line x1="' + pad.left + '" y1="' + lineY +
                 '" x2="' + (width - pad.right) + '" y2="' + lineY +
-                '" stroke="#e5e9f2" stroke-width="1"></line>';
+                '" stroke="#e7eaf2" stroke-width="1" stroke-dasharray="3 6"></line>';
 
             svg += '<text x="' + (pad.left - 10) + '" y="' +
                 (lineY + 4) +
-                '" text-anchor="end" font-size="11" fill="#697386">₹' +
+                '" text-anchor="end" font-size="12" font-weight="600" fill="#778197">₹' +
                 Math.round(value).toLocaleString("en-IN") +
                 "</text>";
         }
 
         if (history.length) {
-            svg += '<polyline points="' + points(history, 0) +
-                '" fill="none" stroke="#4f46e5" stroke-width="3.5" ' +
-                'stroke-linecap="round" stroke-linejoin="round"></polyline>';
+            const histPoints = history.map(function (item, index) {
+                return coordinate(index, item.price);
+            });
+            if (history.length > 1) {
+                const histArea = histPoints.concat([
+                    coordinate(history.length - 1, min), coordinate(0, min)
+                ]).join(" ");
+                svg += '<polygon points="' + histArea + '" fill="url(#priceHistoryFill)"></polygon>';
+            }
+            svg += '<polyline points="' + histPoints.join(" ") +
+                '" fill="none" stroke="#4f46e5" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></polyline>';
         }
 
         if (forecast.length) {
-            svg += '<polyline points="' +
-                points(forecast, history.length) +
-                '" fill="none" stroke="#d97706" stroke-width="3.5" ' +
-                'stroke-dasharray="7 6" stroke-linecap="round"></polyline>';
+            const firstFutureIndex = history.length;
+            const upperPoints = [];
+            const lowerPoints = [];
+            if (history.length) {
+                const anchorIndex = history.length - 1;
+                const anchor = history[anchorIndex].price;
+                upperPoints.push(coordinate(anchorIndex, anchor));
+                lowerPoints.push(coordinate(anchorIndex, anchor));
+            }
+            forecast.forEach(function (item, index) {
+                const pointIndex = firstFutureIndex + index;
+                upperPoints.push(coordinate(pointIndex, item.high ?? item.price));
+                lowerPoints.push(coordinate(pointIndex, item.low ?? item.price));
+            });
+            svg += '<polygon points="' + upperPoints.concat(lowerPoints.reverse()).join(" ") + '" fill="url(#priceForecastFill)"></polygon>';
+            const forecastPath = [];
+            if (history.length) forecastPath.push(coordinate(history.length - 1, history[history.length - 1].price));
+            forecast.forEach(function (item, index) { forecastPath.push(coordinate(firstFutureIndex + index, item.price)); });
+            svg += '<polyline points="' + forecastPath.join(" ") + '" fill="none" stroke="#d97706" stroke-width="4" stroke-dasharray="9 7" stroke-linecap="round" stroke-linejoin="round"></polyline>';
+            if (history.length) {
+                const dividerX = (x(history.length - 1) + x(firstFutureIndex)) / 2;
+                svg += '<line x1="' + dividerX + '" y1="' + pad.top + '" x2="' + dividerX + '" y2="' + (pad.top + plotHeight) + '" stroke="#cbd5e1" stroke-dasharray="4 5"></line>' +
+                    '<text x="' + dividerX + '" y="' + (pad.top + 14) + '" text-anchor="middle" font-size="10" font-weight="700" fill="#64748b">NOW</text>';
+            }
         }
 
         data.forEach(function (item, index) {
             const isForecast = index >= history.length;
 
+            const radius = index === history.length - 1 && history.length ? 6 : 4;
             svg += '<circle cx="' + x(index) + '" cy="' + y(item.price) +
-                '" r="4.5" fill="#fff" stroke="' +
+                '" r="' + radius + '" fill="#fff" stroke="' +
                 (isForecast ? "#d97706" : "#4f46e5") +
-                '" stroke-width="3"></circle>';
+                '" stroke-width="3"><title>' + escapeHTML(item.label) + ': ₹' + Math.round(item.price).toLocaleString("en-IN") + '</title></circle>';
         });
 
-        const labelStep = Math.max(1, Math.ceil(data.length / 7));
+        svg += '<line x1="' + pad.left + '" y1="' + (pad.top + plotHeight) + '" x2="' + (width - pad.right) + '" y2="' + (pad.top + plotHeight) + '" stroke="#cbd5e1" stroke-width="1.2"></line>';
 
         data.forEach(function (item, index) {
-            if (index % labelStep !== 0 && index !== data.length - 1) return;
+            if (data.length > 7 && index % Math.ceil(data.length / 7) !== 0 && index !== data.length - 1) return;
 
             svg += '<text x="' + x(index) + '" y="' + (height - 18) +
-                '" text-anchor="middle" font-size="10" fill="#697386">' +
+                '" text-anchor="middle" font-size="11" font-weight="600" fill="#778197">' +
                 escapeHTML(item.label) + "</text>";
         });
 
         svg += "</svg>";
 
-        svg += '<div class="price-chart-legend">' +
-            '<span><strong style="color:#4f46e5">●</strong> Historical</span>' +
-            '<span><strong style="color:#d97706">●</strong> Forecast</span>' +
-            "</div>";
-
-        container.innerHTML = svg;
+        const legendItems = [];
+        if (history.length) {
+            const currentOnly = history.every(function (item) { return item.isCurrent; });
+            legendItems.push('<span><i class="chart-legend-dot chart-legend-history"></i>' +
+                (currentOnly ? 'Current listed price' : 'Historical prices') + '</span>');
+        }
+        if (forecast.length) {
+            const forecastLabel = container.getAttribute("data-forecast-source") === "category_estimate"
+                ? "Approximate category estimate" : "Product-specific forecast";
+            legendItems.push('<span><i class="chart-legend-dot chart-legend-forecast"></i>' + forecastLabel + '</span>');
+            legendItems.push('<span><i class="chart-legend-band"></i>Estimated range</span>');
+        }
+        const latest = history.length ? history[history.length - 1].price : null;
+        const lowFuture = forecast.length ? Math.min.apply(null, forecast.map(function (item) { return item.price; })) : null;
+        const isApproximate = container.getAttribute("data-forecast-source") === "category_estimate";
+        const description = isApproximate
+            ? "Approximate future prices from current price and broad category timing"
+            : "Past recorded prices and this product’s projected trend";
+        const summary = forecast.length
+            ? '<div class="chart-summary-pill"><span>Current</span><strong>₹' + Math.round(latest ?? data[0].price).toLocaleString("en-IN") + '</strong><span class="chart-summary-sep">→</span><span>Lowest projected</span><strong>₹' + Math.round(lowFuture).toLocaleString("en-IN") + '</strong></div>'
+            : '<div class="chart-summary-pill"><span>Current listed price</span><strong>₹' + Math.round(data[data.length - 1].price).toLocaleString("en-IN") + '</strong></div>';
+        container.innerHTML = '<div class="price-chart-heading"><div><strong>Price history &amp; forecast</strong><span>' + description + '</span></div>' + summary + '</div>' + svg + (legendItems.length ? '<div class="price-chart-legend">' + legendItems.join("") + '</div>' : '');
     }
 
     /* -----------------------------------------------------

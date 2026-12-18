@@ -857,6 +857,7 @@ def price_intelligence(product, history, target_months=None, store_prices=None):
             mrp=product.get("mrp"),
             months_ahead=6,
             target_months=target_months,
+            product_name=product.get("name", ""),
         )
         effective_history = prediction.get("effective_history") or history
     else:
@@ -895,6 +896,12 @@ def price_intelligence(product, history, target_months=None, store_prices=None):
 
     return {
         "history": effective_history,
+        "chart_history": effective_history or [{
+            "price": product["price"],
+            "date": datetime.now().strftime("%Y-%m-%d"),
+            "label": "Now · listed price",
+            "is_current": True,
+        }],
         "raw_history_count": len(history or []),
         "low": low,
         "high": high,
@@ -1520,6 +1527,7 @@ def product_detail(product_id):
         related=related,
         different_brand_products=different_brand_products,
         history=intelligence["history"],
+        chart_history=intelligence["chart_history"],
         price_history=intelligence["history"],
         forecast=intelligence["forecast"],
         prediction_available=bool(intelligence["forecast"]),
@@ -1923,6 +1931,7 @@ def api_forecast(product_id):
         product_id=product_id,
         current_price=product["price"],
         history=insights["history"],
+        chart_history=insights["chart_history"],
         low=insights["low"],
         high=insights["high"],
         average=insights["average"],

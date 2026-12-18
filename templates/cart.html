@@ -172,7 +172,7 @@
             <div style="margin-top:20px; padding-top:16px; border-top:1px solid #e2e8f0;">
                 <strong style="font-size:14px; color:#0f172a;">Monthly Budget &amp; Bank Card Guard</strong>
                 <form class="budget-form" action="{{ url_for('smart_cart') }}" method="GET" style="flex-wrap:wrap;">
-                    <input type="number" name="budget" min="1" step="100" value="{{ cart.target_budget|int if cart.target_budget else '' }}" placeholder="Enter budget (₹)">
+                    <input type="number" name="budget" min="1" step="1" value="{{ cart.target_budget|int if cart.target_budget else '' }}" placeholder="Enter budget (₹)">
                     <select name="card" style="height:42px; padding:0 10px; border-radius:10px; border:1px solid #cbd5e1; font-size:12px;">
                         <option value="">No Bank Card</option>
                         {% for code, info in (card_offers or {}).items() %}

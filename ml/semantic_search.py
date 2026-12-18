@@ -3,9 +3,14 @@
 import re
 import sqlite3
 import threading
+import os
+import logging
 
 _NP = None
 _TFIDF = None
+_HF_MODEL = None
+_HF_MODEL_NAME = None
+_LOGGER = logging.getLogger(__name__)
 
 
 def _get_search_deps():
@@ -27,6 +32,8 @@ _INDEX = {
     "ratings": [],
     "vectorizer": None,
     "matrix": None,
+    "hf_model": None,
+    "hf_embeddings": None,
 }
 
 
@@ -113,6 +120,31 @@ def _ensure_index(db_path):
     )
     matrix = vectorizer.fit_transform(docs)
 
+    # Optional free local Hugging Face embeddings. The model downloads once
+    # from the Hub, then runs on this machine; no hosted inference API is used.
+    hf_model = None
+    hf_embeddings = None
+    if os.environ.get("SMARTCART_USE_HF_LOCAL", "").strip().lower() in {"1", "true", "yes", "on"}:
+        global _HF_MODEL, _HF_MODEL_NAME
+        model_name = os.environ.get(
+            "HF_LOCAL_EMBEDDING_MODEL",
+            "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+        ).strip()
+        try:
+            from sentence_transformers import SentenceTransformer
+            if _HF_MODEL is None or _HF_MODEL_NAME != model_name:
+                _HF_MODEL = SentenceTransformer(model_name)
+                _HF_MODEL_NAME = model_name
+            hf_model = _HF_MODEL
+            hf_embeddings = hf_model.encode(
+                docs,
+                normalize_embeddings=True,
+                convert_to_numpy=True,
+                show_progress_bar=False,
+            )
+        except Exception as exc:
+            _LOGGER.warning("Local Hugging Face embeddings unavailable; using TF-IDF: %s", exc)
+
     _INDEX["count"] = count
     _INDEX["ids"] = [int(r["id"]) for r in rows]
     _INDEX["categories"] = [str(r["category"]) for r in rows]
@@ -120,6 +152,8 @@ def _ensure_index(db_path):
     _INDEX["ratings"] = np.array([float(r["rating"] or 0) for r in rows], dtype=float)
     _INDEX["vectorizer"] = vectorizer
     _INDEX["matrix"] = matrix
+    _INDEX["hf_model"] = hf_model
+    _INDEX["hf_embeddings"] = hf_embeddings
     return _INDEX
 
 
@@ -136,8 +170,15 @@ def semantic_search_ids(db_path, query, limit=120, max_price=None, min_rating=No
         return []
 
     np, _ = _get_search_deps()
-    q_vec = idx["vectorizer"].transform([cleaned_q])
-    scores = (idx["matrix"] @ q_vec.T).toarray().ravel()
+    if idx.get("hf_model") is not None and idx.get("hf_embeddings") is not None:
+        query_embedding = idx["hf_model"].encode(
+            [cleaned_q], normalize_embeddings=True, convert_to_numpy=True,
+            show_progress_bar=False,
+        )[0]
+        scores = idx["hf_embeddings"] @ query_embedding
+    else:
+        q_vec = idx["vectorizer"].transform([cleaned_q])
+        scores = (idx["matrix"] @ q_vec.T).toarray().ravel()
 
     # Apply optional hard filters vectorized.
     mask = scores > 0.03

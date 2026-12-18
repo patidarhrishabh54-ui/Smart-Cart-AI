@@ -733,27 +733,113 @@
 
 .chart-wrap {
     margin-top: 22px;
-    min-height: 390px;
-    padding: 18px;
-    border: 1px solid #e2e8f0;
-    border-radius: 18px;
-    background: white;
+    min-height: 420px;
+    padding: 22px 24px 18px;
+    border: 1px solid #e3e8f2;
+    border-radius: 22px;
+    background: linear-gradient(145deg, #ffffff 0%, #f8faff 100%);
     position: relative;
+    box-shadow: 0 14px 34px rgba(23, 37, 84, .06);
 }
 
 #smartPriceChart {
     width: 100%;
-    min-height: 320px;
+    min-height: 350px;
+}
+
+.price-chart-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 18px;
+    margin: 0 2px 8px;
+}
+
+.price-chart-heading > div:first-child {
+    display: grid;
+    gap: 5px;
+}
+
+.price-chart-heading strong {
+    color: #172033;
+    font-size: 16px;
+}
+
+.price-chart-heading span {
+    color: #7b8497;
+    font-size: 12px;
+}
+
+.chart-summary-pill {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 13px;
+    border: 1px solid #e5e9f2;
+    border-radius: 13px;
+    background: rgba(255,255,255,.85);
+    white-space: nowrap;
+}
+
+.chart-summary-pill span {
+    color: #7b8497;
+    font-size: 11px;
+}
+
+.chart-summary-pill strong {
+    color: #172033;
+    font-size: 13px;
+}
+
+.chart-summary-sep {
+    color: #c2c9d5 !important;
+}
+
+.price-chart-svg {
+    display: block;
+    overflow: visible;
+    min-height: 310px;
 }
 
 .price-chart-legend {
     display: flex;
-    gap: 18px;
+    flex-wrap: wrap;
+    gap: 10px 20px;
     justify-content: center;
-    margin-top: 10px;
+    margin-top: 4px;
     font-size: 12px;
     color: #475569;
     font-weight: 700;
+}
+
+.price-chart-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.chart-legend-dot {
+    width: 9px;
+    height: 9px;
+    display: inline-block;
+    border-radius: 50%;
+}
+
+.chart-legend-history { background: #4f46e5; }
+.chart-legend-forecast { background: #f59e0b; }
+.chart-legend-band {
+    width: 15px;
+    height: 9px;
+    display: inline-block;
+    border-radius: 3px;
+    background: rgba(245, 158, 11, .24);
+    border: 1px solid rgba(217, 119, 6, .42);
+}
+
+@media (max-width: 700px) {
+    .chart-wrap { padding: 16px 10px 14px; }
+    .price-chart-heading { align-items: flex-start; flex-direction: column; }
+    .chart-summary-pill { align-self: stretch; justify-content: space-between; gap: 5px; }
 }
 
 .chart-empty {
@@ -779,6 +865,23 @@
 }
 
 .chart-empty strong {
+    color: #334155;
+}
+
+.chart-forecast-status {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 14px 0 0;
+    padding: 14px 16px;
+    border: 1px solid #e5e9f2;
+    border-radius: 12px;
+    background: #f8fafc;
+    color: #64748b;
+    font-size: 13px;
+}
+
+.chart-forecast-status strong {
     color: #334155;
 }
 
@@ -1544,9 +1647,15 @@
                         <span>Best Month</span>
                         <strong id="bestMonthLabel">
                             {% if price_data and price_data.best_month %}
-                                {{ price_data.best_month.month }}
+                                {% if price_data.data_source == 'category_estimate' %}Approx. {% endif %}{{ price_data.best_month.month }}
+                            {% elif price_data and price_data.data_source == 'category_estimate' %}
+                                No clear month
+                            {% elif price_data and price_data.data_source == 'insufficient_history' %}
+                                Need more history
+                            {% elif price_data and not price_data.best_month %}
+                                No clear month
                             {% else %}
-                                Now
+                                {% if prediction_available %}Now{% else %}Pending{% endif %}
                             {% endif %}
                         </strong>
                     </div>
@@ -1554,10 +1663,18 @@
                     <div class="price-stat">
                         <span>Potential Extra Saving</span>
                         <strong id="bestSavingsLabel" style="color:#15803d;">
-                            {% if price_data and price_data.best_savings|default(0) > 0 %}
+                            {% if price_data and price_data.data_source == 'category_estimate' and price_data.best_savings|default(0) > 0 %}
+                                ~₹{{ "{:,.0f}".format(price_data.best_savings|float) }} est.
+                            {% elif price_data and price_data.data_source == 'category_estimate' %}
+                                No clear drop
+                            {% elif price_data and price_data.data_source == 'insufficient_history' %}
+                                Needs price history
+                            {% elif price_data and not price_data.best_month %}
+                                No clear drop
+                            {% elif price_data and price_data.best_savings|default(0) > 0 %}
                                 ₹{{ "{:,.0f}".format(price_data.best_savings|float) }}
                             {% else %}
-                                ₹0 (Best now)
+                                {% if prediction_available %}₹0 (Best now){% else %}Pending{% endif %}
                             {% endif %}
                         </strong>
                     </div>
@@ -1600,9 +1717,9 @@
 
                 <div class="planner-result-grid">
                     <div class="planner-metric">
-                        <span>Predicted Price (<em id="selMonthTitle">{{ sel.month if sel else '3 Months' }}</em>)</span>
+                        <span>{% if prediction_available %}Predicted Price (<em id="selMonthTitle">{{ sel.month if sel else '3 Months' }}</em>){% else %}Prediction status{% endif %}</span>
                         <strong id="selPredictedPrice">
-                            ₹{{ "{:,.0f}".format((sel.price if sel else product.price)|float) }}
+                            {% if prediction_available %}₹{{ "{:,.0f}".format((sel.price if sel else product.price)|float) }}{% else %}Awaiting price history{% endif %}
                         </strong>
                     </div>
 
@@ -1614,7 +1731,7 @@
                             {% elif sel and sel.savings < 0 %}
                                 +₹{{ "{:,.0f}".format((-sel.savings)|float) }} higher
                             {% else %}
-                                ₹0
+                                {% if prediction_available %}₹0{% else %}Pending{% endif %}
                             {% endif %}
                         </strong>
                     </div>
@@ -1622,7 +1739,7 @@
                     <div class="planner-metric">
                         <span>Seasonal / Sale Window</span>
                         <strong id="selSaleNote" style="font-size:15px;">
-                            {{ sel.sale_note if sel else 'Market estimate' }}
+                            {% if prediction_available %}{{ sel.sale_note if sel else 'Market estimate' }}{% else %}Unavailable until enough prices are recorded{% endif %}
                         </strong>
                     </div>
                 </div>
@@ -1668,12 +1785,13 @@
 
             <div class="chart-wrap">
 
-                {% if history or forecast %}
+                {% if chart_history or history or forecast %}
 
                     <div
                         id="smartPriceChart"
-                        data-history='{{ history|default([])|tojson|safe }}'
+                        data-history='{{ chart_history|default(history, true)|default([])|tojson|safe }}'
                         data-forecast='{{ forecast|default([])|tojson|safe }}'
+                        data-forecast-source="{{ price_data.data_source|default('none', true) }}"
                     ></div>
 
                 {% else %}
@@ -1697,6 +1815,23 @@
                 {% endif %}
 
             </div>
+
+            {% if price_data and price_data.data_source == 'category_estimate' %}
+            <div class="chart-forecast-status" role="status">
+                <strong>Approximate future prices</strong>
+                <span>{{ history|length }} real price record(s) across fewer than three months. The graph uses the current price, recent change, and approximate product type or category sale timing; more monthly records will make the forecast product-specific.</span>
+            </div>
+            {% elif price_data and price_data.data_source == 'insufficient_history' %}
+            <div class="chart-forecast-status" role="status">
+                <strong>Product-specific best month needs more history</strong>
+                <span>{{ history|length }} real price record(s) from fewer than three different months. SmartCart needs product-specific monthly history; it will not assign a generic best month.</span>
+            </div>
+            {% elif not prediction_available %}
+            <div class="chart-forecast-status" role="status">
+                <strong>Prediction needs more price history</strong>
+                <span>{{ history|length }} of 3 required real price observations recorded. The chart will add a forecast after more dated price checks.</span>
+            </div>
+            {% endif %}
 
         </div>
 
@@ -2300,6 +2435,19 @@
                     const noteEl = document.getElementById("selSaleNote");
                     const verdictEl = document.getElementById("selVerdictText");
                     const chartEl = document.getElementById("smartPriceChart");
+                    if (chartEl) chartEl.setAttribute("data-forecast-source", data.data_source || "none");
+
+                    if (!Array.isArray(data.forecast) || !data.forecast.length) {
+                        if (monthEl) monthEl.textContent = "Pending";
+                        if (priceEl) priceEl.textContent = "Awaiting price history";
+                        if (saveEl) saveEl.textContent = "Pending";
+                        if (noteEl) noteEl.textContent = "More price checks required";
+                        if (verdictEl) verdictEl.textContent = data.note || "A prediction will appear after three real price observations.";
+                        if (chartEl && window.SmartCart && typeof window.SmartCart.renderPriceChart === "function") {
+                            window.SmartCart.renderPriceChart(chartEl, data.chart_history || data.history || [], []);
+                        }
+                        return;
+                    }
 
                     if (monthEl) monthEl.textContent = sel.month || (months + " Months");
                     if (priceEl) priceEl.textContent = formatINR(sel.price ?? data.current_price);
@@ -2320,7 +2468,7 @@
                     if (verdictEl) verdictEl.textContent = sel.verdict || "";
 
                     if (chartEl && window.SmartCart && typeof window.SmartCart.renderPriceChart === "function") {
-                        window.SmartCart.renderPriceChart(chartEl, data.history || [], data.forecast || []);
+                        window.SmartCart.renderPriceChart(chartEl, data.chart_history || data.history || [], data.forecast || []);
                     }
                 })
                 .catch(function (err) {
