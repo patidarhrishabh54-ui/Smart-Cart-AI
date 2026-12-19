@@ -1,0 +1,27 @@
+.rc-section { margin: 32px 0; color: #172033; }
+.rc-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(230px, 1fr); gap: 20px; align-items: start; }
+.rc-summary,.rc-chart,.rc-card,.rc-links { background: #fff; border: 1px solid #dce2ea; border-radius: 18px; padding: 20px; box-shadow: 0 3px 12px #1622380b; }
+.rc-summary h3,.rc-chart h3 { margin: 8px 0; }
+.rc-summary small,.rc-stats small { font-size: .72rem; letter-spacing: .08em; font-weight: 700; }
+.rc-summary p,#rcStatus,.rc-card p { color: #596579; font-size: .9rem; }
+.rc-stats,.rc-toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.rc-stats > div { background: #f0f4f9; border-radius: 12px; padding: 12px 16px; display: grid; gap: 4px; }
+.rc-stats strong { font-size: 1.5rem; }
+.rc-stats .rc-best { background: #172033; color: white; }
+.rc-toolbar { justify-content: space-between; margin-top: 18px; }
+.rc-toolbar select,.rc-toolbar button,.rc-buy { border: 1px solid #cbd5e1; border-radius: 9px; padding: 9px 12px; font: inherit; }
+.rc-toolbar button,.rc-buy { background: #2459df; color: white; cursor: pointer; }
+.rc-cards { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.rc-card { min-width: 0; }
+.rc-card.rc-winner { border: 2px solid #2459df; }
+.rc-card h4 { margin: 0 0 12px; overflow-wrap: anywhere; }
+.rc-card .rc-price { font-size: 1.8rem; font-weight: 800; color: #1949c9; }
+.rc-card .rc-badge { display: inline-block; background: #e5edff; color: #1846ba; border-radius: 20px; padding: 4px 9px; font-size: .75rem; font-weight: 700; }
+.rc-buy { display: inline-block; text-decoration: none; margin-top: 8px; }
+.rc-chart { position: sticky; top: 16px; }
+.rc-bar-row { margin: 14px 0; font-size: .9rem; }
+.rc-bar-track { background: #edf1f6; border-radius: 7px; overflow: hidden; margin-top: 5px; }
+.rc-bar-fill { height: 24px; border-radius: 7px; }
+.rc-links { margin-top: 16px; }
+.rc-links > div { display: flex; flex-wrap: wrap; gap: 12px; padding-top: 12px; }
+@media(max-width: 760px) { .rc-layout,.rc-cards { grid-template-columns: 1fr; } .rc-chart { position: static; } }

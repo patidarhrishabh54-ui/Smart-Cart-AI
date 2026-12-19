@@ -1,0 +1,40 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='css/retailer-comparison.css') }}">
+<section class="detail-section rc-section" aria-labelledby="rcHeading">
+    <h2 id="rcHeading">Store Price Comparison</h2>
+    <div class="rc-layout">
+        <div>
+            <div class="rc-summary">
+                <small>INDIA · PRICE COMPARISON</small>
+                <h3>{{ product.name }}</h3>
+                <p id="rcCount"></p>
+                <div class="rc-stats">
+                    <div class="rc-best"><small>LOWEST PRICE</small><strong id="rcLowest">—</strong><span id="rcSeller"></span></div>
+                    <div><small>PRICE GAP</small><strong id="rcGap">—</strong></div>
+                    <div><small>STORES</small><strong id="rcTotal">0</strong></div>
+                </div>
+            </div>
+            <div class="rc-toolbar">
+                <label>Sort by
+                    <select id="rcSort"><option value="low">Lowest price</option><option value="high">Highest price</option></select>
+                </label>
+                <button type="button" id="rcRefresh">Find current prices</button>
+            </div>
+            <p id="rcStatus" role="status">Showing saved prices. Check the store for the latest offer.</p>
+            <div id="rcCards" class="rc-cards"></div>
+            <details class="rc-links">
+                <summary>Search more Indian stores</summary>
+                <div>
+                {% for link in retailer_search_links(product.name) %}
+                    <a href="{{ link.url }}" target="_blank" rel="noopener noreferrer">{{ link.name }} ↗</a>
+                {% endfor %}
+                </div>
+            </details>
+        </div>
+        <aside class="rc-chart">
+            <h3>Price at a glance</h3>
+            <div id="rcBars"></div>
+        </aside>
+    </div>
+</section>
+<script type="application/json" id="rcData" data-product-id="{{ product.id }}">{{ stores|tojson }}</script>
+<script src="{{ url_for('static', filename='js/retailer-comparison.js') }}" defer></script>
