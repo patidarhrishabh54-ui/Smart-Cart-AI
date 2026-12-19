@@ -25,3 +25,13 @@ using `python app.py`.
 To refresh the public catalog after editing the local database, run
 `python export_public_catalog.py` and commit only the generated
 `data/public_catalog.sqlite.gz` file.
+
+## Indian store comparison
+
+Product details include search links for Croma, Reliance Digital, Amazon India,
+Flipkart and other Indian retailers. The Find current store prices button uses
+Google Shopping results through SerpApi when SERPAPI_KEY is configured in the
+Render service environment. Add the key under Render > Environment and redeploy.
+Keep the key private. Searches are limited to five per process per UTC day and
+cached for one hour. Results depend on retailer coverage and may differ by
+variant or location. Confirm the final price at the retailer.

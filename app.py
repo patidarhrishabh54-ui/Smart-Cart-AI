@@ -1891,6 +1891,23 @@ def api_history(product_id):
 # JSON API: STORE PRICES
 # =========================================================
  
+@app.route("/api/products/<int:product_id>/retailer-compare", methods=["POST"])
+def retailer_compare(product_id):
+    from services.retailer_compare import lookup
+    if not request.is_json:
+        return jsonify(status="invalid", offers=[]), 400
+    product = get_product(product_id)
+    if not product:
+        return jsonify(status="missing", offers=[]), 404
+    return jsonify(lookup(product["name"]))
+
+
+@app.context_processor
+def retailer_search_links():
+    from services.retailer_compare import search_links
+    return {"retailer_search_links": search_links}
+
+
 @app.route("/api/products/<int:product_id>/stores")
 def api_stores(product_id):
     product = get_product(product_id)

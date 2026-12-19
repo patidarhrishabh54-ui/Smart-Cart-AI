@@ -2024,6 +2024,54 @@
         </div>
 
 
+        <div class="store-card" style="padding:16px; margin-bottom:16px">
+            <button type="button" id="retailerLookup">Find current store prices</button>
+            <p id="retailerStatus" role="status">Search results may vary by location and variant.</p>
+            <div id="retailerOffers"></div>
+            <details>
+                <summary>Search Indian stores</summary>
+                <div style="display:flex;flex-wrap:wrap;gap:12px;padding:12px 0">
+                {% for link in retailer_search_links(product.name) %}
+                    <a href="{{ link.url }}" target="_blank" rel="noopener noreferrer">{{ link.name }} ↗</a>
+                {% endfor %}
+                </div>
+            </details>
+        </div>
+        <script>
+        document.getElementById("retailerLookup").addEventListener("click", async function () {
+            const status = document.getElementById("retailerStatus");
+            const results = document.getElementById("retailerOffers");
+            this.disabled = true;
+            results.replaceChildren();
+            status.textContent = "Searching…";
+            try {
+                const response = await fetch("/api/products/{{ product.id }}/retailer-compare", {
+                    method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"
+                });
+                const data = await response.json();
+                if (data.status === "unconfigured") status.textContent = "Live search needs a SerpApi key. Use the store links below.";
+                else if (data.status === "limit") status.textContent = "Daily search limit reached. Use the store links below.";
+                else if (data.status !== "ok") status.textContent = "Search unavailable. Use the store links below.";
+                else {
+                    status.textContent = data.offers.length
+                        ? "Checked " + data.checked_at + ". Confirm the model and variant at the store."
+                        : "No close matches found. Use the store links below.";
+                    for (const offer of data.offers) {
+                        const row = document.createElement("p");
+                        const link = document.createElement("a");
+                        link.href = offer.url;
+                        link.target = "_blank";
+                        link.rel = "noopener noreferrer";
+                        link.textContent = offer.store + " · ₹" + offer.price.toLocaleString("en-IN") + " · " + offer.title;
+                        row.append(link);
+                        results.append(row);
+                    }
+                }
+            } catch (_) { status.textContent = "Search unavailable. Use the store links below."; }
+            finally { this.disabled = false; }
+        });
+        </script>
+
         <div class="store-card">
 
             {% if stores %}
