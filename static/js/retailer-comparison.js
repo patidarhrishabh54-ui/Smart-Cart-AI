@@ -143,7 +143,9 @@
                 offers = result.offers.map(normalise).filter(x => Number.isFinite(x.price) && x.price > 0);
                 el("rcResults").hidden = false;
                 render();
-                el("rcStatus").textContent = (result.related && offers.length
+                el("rcStatus").textContent = (result.reference
+                    ? "Saved similar listings from " + result.checked_at + ". Prices may have changed. "
+                    : "") + (result.related && offers.length
                     ? "Similar listings for " + result.comparison_name + ". Models and bundles may differ; check each listing. "
                     : "") + (offers.length ? "Checked " + result.checked_at + ". " : "No matching Indian offers returned. Open Search Indian stores directly to check availability. ") +
                     (offers.length < 2 ? "Fewer than two matching Indian stores found. " : "") +

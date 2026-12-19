@@ -116,7 +116,7 @@ def _offer(item, name, image=""):
             "snippet": str(item.get("snippet") or "")[:200]}
 
 
-def lookup(name):
+def _lookup_live(name):
     key = os.environ.get("SERPAPI_KEY", "").strip()
     if not key:
         return {"status": "unconfigured", "offers": []}
@@ -220,4 +220,21 @@ def lookup(name):
         if len(_cache) >= 100:
             _cache.pop(next(iter(_cache)))
         _cache[name] = (time.time(), result)
+    return result
+
+
+def lookup(name):
+    """Use a timestamped reference only when live lookup has no offers."""
+    from pathlib import Path
+    result = _lookup_live(name)
+    if result.get("offers"):
+        return result
+    try:
+        path = Path(__file__).resolve().parent.parent / "data" / "retailer_reference.json"
+        records = json.loads(path.read_text(encoding="utf-8-sig"))
+        reference = records.get(name)
+        if reference and reference.get("offers"):
+            return reference
+    except (OSError, ValueError, TypeError):
+        pass
     return result

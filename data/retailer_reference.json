@@ -1,0 +1,44 @@
+{
+  "LG OLED TV 2021 + Premium Warranty Bundle": {
+    "status": "ok",
+    "related": true,
+    "reference": true,
+    "comparison_name": "LG OLED TV",
+    "checked_at": "2026-12-19 09:00 UTC",
+    "offers": [
+      {
+        "store": "LG Electronics India",
+        "title": "LG OLED evo AI C6 4K Smart TV",
+        "price": 140990,
+        "url": "https://www.google.co.in/search?ibp=oshop&q=LG OLED TV&prds=catalogid:8541706689752630430,productid:16705535488871150822,headlineOfferDocid:8820343710144107515,imageDocid:17510854199517254508,rds:PC_4543766132909802916|PROD_PC_4543766132909802916,gpcid:2025353747979865614,mid:576462567979881584,pvt:hg&hl=en&gl=in&udm=28",
+        "image": "https://encrypted-tbn0.gstatic.com/shopping?q=tbn:ANd9GcRX1cXsvY2ocuNQX_9K-T3VYa_7SQvXOX0lP4_mJSpuUGF9rHKOrKHoVUVfWNcsxHBnBc--FKDEiHb6IhWjaaZLCw9U3-j3Nqo7PtOh1HLK41v5EreAqEyY3w",
+        "rating": 4.8,
+        "reviews": 7800,
+        "delivery": "",
+        "snippet": ""
+      },
+      {
+        "store": "Flipkart",
+        "title": "LG 4K Ultra HD Smart OLED Ai TV",
+        "price": 155990,
+        "url": "https://www.google.co.in/search?ibp=oshop&q=LG OLED TV&prds=catalogid:14251519215693451330,productid:618120152249537181,headlineOfferDocid:5854360776126466188,imageDocid:7603266559409366641,rds:PC_6687477836017552849|PROD_PC_6687477836017552849,gpcid:6687477836017552849,mid:576462912412647168,pvt:hg&hl=en&gl=in&udm=28",
+        "image": "https://encrypted-tbn1.gstatic.com/shopping?q=tbn:ANd9GcStxY7XV8-Gklp_iACQoGQSFcLL1EYGmWCEOZCgK7547OUYvjPeH2Yr-N-N5C3I7ASgCJguNsTct7oSDMTMZFumLSKv3VSQZRH_fl6nnrsPIg24_qPxA4v0",
+        "rating": 4.7,
+        "reviews": 2500,
+        "delivery": "",
+        "snippet": ""
+      },
+      {
+        "store": "Sathya Retail",
+        "title": "LG 4K OLED evo Smart TV",
+        "price": 264899,
+        "url": "https://www.google.co.in/search?ibp=oshop&q=LG OLED TV&prds=catalogid:3014232511689515338,productid:1336348965934080502,headlineOfferDocid:11130266694615568671,imageDocid:10293151694319321729,rds:PC_5257359302578791473|PROD_PC_5257359302578791473,gpcid:5257359302578791473,mid:576462916512972518,pvt:hg&hl=en&gl=in&udm=28",
+        "image": "https://encrypted-tbn1.gstatic.com/shopping?q=tbn:ANd9GcTw2aFWQOQ4G7pfnaXH0eSnRYCt4_ss4-kngXC0d46maKNtSTGQH_w7DGfSdpZOb2Fg20odv0v7UBNH4bMytYwN_CA-LaccBGfo4P9oNc_NHaCdzGYcdvLX",
+        "rating": 4.8,
+        "reviews": 4700,
+        "delivery": "",
+        "snippet": ""
+      }
+    ]
+  }
+}
