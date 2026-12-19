@@ -125,7 +125,12 @@ def lookup(name):
                 symbol in display_price for symbol in ("₹", "INR", "Rs")
             ) or not url.startswith("https://"):
                 continue
-            offer = {"store": store, "title": title, "price": price, "url": url}
+            offer = {"store": store, "title": title, "price": price, "url": url,
+                     "image": item.get("thumbnail") or "",
+                     "rating": item.get("rating"),
+                     "reviews": item.get("reviews"),
+                     "delivery": str(item.get("delivery") or "")[:150],
+                     "snippet": str(item.get("snippet") or "")[:200]}
             if store not in by_store or price < by_store[store]["price"]:
                 by_store[store] = offer
     result = {"status": "ok" if any(batches) else "unavailable",

@@ -1,40 +1,47 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/retailer-comparison.css') }}">
-<section class="detail-section rc-section" aria-labelledby="rcHeading">
-    <h2 id="rcHeading">Store Price Comparison</h2>
-    <div class="rc-layout">
-        <div>
-            <div class="rc-summary">
-                <small>INDIA · PRICE COMPARISON</small>
-                <h3>{{ product.name }}</h3>
-                <p id="rcCount"></p>
-                <div class="rc-stats">
-                    <div class="rc-best"><small>LOWEST PRICE</small><strong id="rcLowest">—</strong><span id="rcSeller"></span></div>
-                    <div><small>PRICE GAP</small><strong id="rcGap">—</strong></div>
-                    <div><small>STORES</small><strong id="rcTotal">0</strong></div>
-                </div>
-            </div>
-            <div class="rc-toolbar">
-                <label>Sort by
-                    <select id="rcSort"><option value="low">Lowest price</option><option value="high">Highest price</option></select>
-                </label>
-                <button type="button" id="rcRefresh">Compare Indian stores</button>
-            </div>
-            <p id="rcStatus" role="status">Select Compare Indian stores to load available prices from SerpApi.</p>
-            <div id="rcCards" class="rc-cards"></div>
-            <details class="rc-links">
-                <summary>Search more Indian stores</summary>
-                <div>
-                {% for link in retailer_search_links(product.name) %}
-                    <a href="{{ link.url }}" target="_blank" rel="noopener noreferrer">{{ link.name }} ↗</a>
-                {% endfor %}
-                </div>
-            </details>
+<section class="rc-section" aria-labelledby="rcHeading">
+    <div class="rc-intro">
+        <div class="rc-product-thumb">
+            <img src="{{ product.image }}" alt="" loading="lazy">
         </div>
-        <aside class="rc-chart">
-            <h3>Price at a glance</h3>
-            <div id="rcBars"></div>
-        </aside>
+        <div class="rc-intro-text">
+            <span class="rc-eyebrow">INDIA · STORE COMPARISON</span>
+            <h2 id="rcHeading">Compare prices</h2>
+            <h3>{{ product.name }}</h3>
+            <p>{{ product.brand|default('') }} · {{ product.category|default('') }}</p>
+        </div>
+        <button type="button" id="rcRefresh" class="rc-action">Compare Indian stores</button>
     </div>
+    <p id="rcStatus" class="rc-status" role="status">Select Compare Indian stores to load available offers.</p>
+    <div id="rcResults" hidden>
+        <div class="rc-stats">
+            <div class="rc-stat-primary"><span>Lowest price</span><strong id="rcLowest">—</strong><small id="rcSeller"></small></div>
+            <div><span>Price difference</span><strong id="rcGap">—</strong><small>Across matching offers</small></div>
+            <div><span>Stores found</span><strong id="rcTotal">0</strong><small>Indian retailers</small></div>
+        </div>
+        <div class="rc-layout">
+            <div>
+                <div class="rc-toolbar">
+                    <h3>Store offers</h3>
+                    <label>Sort by <select id="rcSort"><option value="low">Lowest price</option><option value="high">Highest price</option></select></label>
+                </div>
+                <div id="rcCards" class="rc-cards"></div>
+            </div>
+            <aside class="rc-chart">
+                <h3>Price at a glance</h3>
+                <p>Prices in INR</p>
+                <div id="rcBars"></div>
+            </aside>
+        </div>
+    </div>
+    <details class="rc-links">
+        <summary>Search Indian stores directly</summary>
+        <div>
+        {% for link in retailer_search_links(product.name) %}
+            <a href="{{ link.url }}" target="_blank" rel="noopener noreferrer">{{ link.name }} ↗</a>
+        {% endfor %}
+        </div>
+    </details>
 </section>
 <script type="application/json" id="rcData" data-product-id="{{ product.id }}">[]</script>
 <script src="{{ url_for('static', filename='js/retailer-comparison.js') }}" defer></script>

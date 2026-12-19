@@ -8,13 +8,18 @@
         store: row.store || row.store_name || row.name || "Store",
         price: Number(row.price),
         url: row.url || row.product_url || "",
-        title: row.title || ""
+        title: row.title || "",
+        image: row.image || "",
+        rating: row.rating,
+        reviews: row.reviews,
+        delivery: row.delivery || "",
+        snippet: row.snippet || ""
     });
     let offers = JSON.parse(data.textContent).map(normalise).filter(x => Number.isFinite(x.price) && x.price > 0);
     function render() {
         const sorted = [...offers].sort((a,b) => a.price-b.price);
         const best = sorted[0];
-        el("rcCount").textContent = sorted.length ? sorted.length + " offers available" : "No saved offers available";
+        
         el("rcTotal").textContent = new Set(sorted.map(x => x.store.toLowerCase())).size;
         el("rcLowest").textContent = best ? money(best.price) : "—";
         el("rcSeller").textContent = best ? best.store : "";
@@ -22,14 +27,19 @@
         el("rcCards").replaceChildren();
         el("rcBars").replaceChildren();
         if (!best) {
-            el("rcBars").textContent = "Find current prices to see the chart.";
+            el("rcBars").textContent = "No matching prices to chart.";
             return;
         }
         sorted.forEach((offer, index) => {
             const bar = document.createElement("div");
             bar.className = "rc-bar-row";
             const label = document.createElement("div");
-            label.textContent = offer.store + " · " + money(offer.price);
+            const seller = document.createElement("span");
+            seller.textContent = offer.store;
+            const amount = document.createElement("span");
+            amount.textContent = money(offer.price);
+            label.className = "rc-bar-label";
+            label.append(seller, amount);
             const track = document.createElement("div");
             track.className = "rc-bar-track";
             const fill = document.createElement("div");
@@ -53,14 +63,37 @@
                 badge.textContent = "Lowest price";
                 card.append(badge);
             }
+            if (/^https:\/\//i.test(offer.image)) {
+                const photo = document.createElement("div");
+                photo.className = "rc-offer-photo";
+                const img = document.createElement("img");
+                img.className = "rc-offer-img";
+                img.alt = offer.title || "Product photo";
+                img.loading = "lazy";
+                img.src = offer.image;
+                img.addEventListener("error", () => photo.remove(), {once:true});
+                photo.append(img);
+                card.append(photo);
+            }
+            const title = document.createElement("div");
+            title.className = "rc-offer-title";
+            title.textContent = offer.title || "Product listing";
+            card.append(title);
             const price = document.createElement("div");
             price.className = "rc-price";
             price.textContent = money(offer.price);
             card.append(price);
-            if (offer.title) {
-                const title = document.createElement("p");
-                title.textContent = offer.title;
-                card.append(title);
+            if (offer.rating && Number(offer.rating) > 0) {
+                const rating = document.createElement("p");
+                rating.textContent = "Product rating · " + offer.rating + "/5" +
+                    (offer.reviews ? " (" + offer.reviews + " reviews)" : "");
+                card.append(rating);
+            }
+            for (const detail of [offer.delivery, offer.snippet]) {
+                if (!detail) continue;
+                const line = document.createElement("p");
+                line.textContent = detail;
+                card.append(line);
             }
             if (/^https?:\/\//i.test(offer.url)) {
                 const link = document.createElement("a");
@@ -68,7 +101,7 @@
                 link.href = offer.url;
                 link.target = "_blank";
                 link.rel = "noopener noreferrer";
-                link.textContent = "Visit " + offer.store + " →";
+                link.textContent = "View at " + offer.store + " →";
                 card.append(link);
             }
             el("rcCards").append(card);
@@ -85,6 +118,7 @@
             const result = await response.json();
             if (result.status === "ok") {
                 offers = result.offers.map(normalise).filter(x => Number.isFinite(x.price) && x.price > 0);
+                el("rcResults").hidden = false;
                 render();
                 el("rcStatus").textContent = "Checked " + result.checked_at + ". " +
                     (offers.length < 2 ? "Fewer than two matching Indian stores found. " : "") +
