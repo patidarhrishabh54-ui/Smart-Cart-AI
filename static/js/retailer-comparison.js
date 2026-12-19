@@ -120,10 +120,11 @@
                 offers = result.offers.map(normalise).filter(x => Number.isFinite(x.price) && x.price > 0);
                 el("rcResults").hidden = false;
                 render();
-                el("rcStatus").textContent = "Checked " + result.checked_at + ". " +
+                el("rcStatus").textContent = (offers.length ? "Checked " + result.checked_at + ". " : "No matching Indian offers returned. Open Search Indian stores directly to check availability. ") +
                     (offers.length < 2 ? "Fewer than two matching Indian stores found. " : "") +
                     "Confirm variant and final price at the store.";
             } else {
+                el("rcResults").hidden = true;
                 el("rcStatus").textContent = result.status === "unconfigured"
                     ? "Add SERPAPI_KEY on the server for live search. Store search links are below."
                     : "Search unavailable or daily limit reached. Store search links are below.";

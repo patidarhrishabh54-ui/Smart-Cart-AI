@@ -46,9 +46,9 @@ def _matches(name, title):
     models = {t for t in a if any(c.isdigit() for c in t)}
     if not models.issubset(set(b)):
         return False
-    return len(set(a) & set(b)) / len(set(a)) >= 0.85 and (
-        SequenceMatcher(None, " ".join(a), " ".join(b)).ratio() >= 0.65
-    )
+    stop = {"the", "with", "and", "for", "new", "in", "inch", "inches", "smart", "tv"}
+    meaningful = set(a) - stop
+    return bool(meaningful) and len(meaningful & set(b)) / len(meaningful) >= 0.75
 
 
 def indian_store(source):
@@ -71,72 +71,105 @@ def indian_store(source):
     return next((store for store, names in aliases.items() if text in names), None)
 
 
-def _search(query, key):
-    params = urllib.parse.urlencode({
-        "engine": "google_shopping", "q": query, "gl": "in",
-        "google_domain": "google.co.in", "hl": "en", "api_key": key,
-    })
+def _request(params, key):
+    params = urllib.parse.urlencode({**params, "api_key": key})
     try:
-        with urllib.request.urlopen("https://serpapi.com/search.json?" + params, timeout=12) as response:
-            return json.load(response).get("shopping_results", [])
+        with urllib.request.urlopen("https://serpapi.com/search.json?" + params, timeout=20) as response:
+            data = json.load(response)
+        if data.get("error"):
+            return {}, "provider_error"
+        return data, "ok"
     except (OSError, ValueError, TypeError):
-        return []
+        return {}, "provider_error"
+
+
+def _retailer_from_offer(item):
+    host = (urllib.parse.urlparse(str(item.get("link") or item.get("product_link") or "")).hostname or "").lower()
+    for store, domain in STORES.items():
+        if host == domain or host.endswith("." + domain):
+            return store
+    return indian_store(item.get("name") or item.get("source"))
+
+
+def _offer(item, name, image=""):
+    store = _retailer_from_offer(item)
+    title = str(item.get("title") or "")
+    url = str(item.get("link") or item.get("product_link") or "")
+    price = item.get("extracted_price")
+    display = str(item.get("price") or "")
+    if not store or not _matches(name, title) or not url.startswith("https://"):
+        return None
+    if item.get("monthly_payment_duration") or not isinstance(price, (int, float)) or price <= 0:
+        return None
+    if not re.search(r"₹|\bINR\b|\bRs\.?\s*|₹", display, re.IGNORECASE):
+        return None
+    details = item.get("details_and_offers") or []
+    return {"store": store, "title": title, "price": price, "url": url,
+            "image": item.get("thumbnail") or image,
+            "rating": item.get("rating"), "reviews": item.get("reviews"),
+            "delivery": " · ".join(str(x) for x in details[:3]) if isinstance(details, list) else "",
+            "snippet": str(item.get("snippet") or "")[:200]}
 
 
 def lookup(name):
-    from concurrent.futures import ThreadPoolExecutor
     key = os.environ.get("SERPAPI_KEY", "").strip()
     if not key:
         return {"status": "unconfigured", "offers": []}
     global _day, _calls
     now = time.time()
     day = time.strftime("%Y-%m-%d", time.gmtime(now))
-    # One broad India search plus searches for major retailers.
-    queries = [name] + [name + " " + store for store in
-                       ("Croma", "Reliance Digital", "Amazon India", "Flipkart")]
+    try:
+        limit = max(1, int(os.environ.get("SERPAPI_DAILY_SEARCH_LIMIT", "25")))
+    except ValueError:
+        limit = 25
+
+    def reserve():
+        global _day, _calls
+        with _lock:
+            if day != _day:
+                _day, _calls = day, 0
+            if _calls >= limit:
+                return False
+            _calls += 1
+            return True
+
     with _lock:
-        if day != _day:
-            _day, _calls = day, 0
         cached = _cache.get(name)
         if cached and now - cached[0] < 3600:
             return cached[1]
-        try:
-            limit = max(1, int(os.environ.get("SERPAPI_DAILY_SEARCH_LIMIT", "25")))
-        except ValueError:
-            limit = 25
-        remaining = limit - _calls
-        if remaining <= 0:
-            return {"status": "limit", "offers": []}
-        queries = queries[:remaining]
-        _calls += len(queries)
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        batches = list(pool.map(lambda query: _search(query, key), queries))
+    if not reserve():
+        return {"status": "limit", "offers": []}
+    region = {"gl": "in", "google_domain": "google.co.in", "hl": "en"}
+    data, status = _request({"engine": "google_shopping", "q": name, **region}, key)
+    if status != "ok":
+        return {"status": status, "offers": []}
+    results = data.get("shopping_results") or []
+    candidates = [r for r in results if _matches(name, str(r.get("title") or ""))]
     by_store = {}
-    for batch in batches:
-        for item in batch:
-            store = indian_store(item.get("source"))
-            title = str(item.get("title") or "")
-            url = str(item.get("product_link") or item.get("link") or "")
-            price = item.get("extracted_price")
-            display_price = str(item.get("price") or "")
-            if not store or not _matches(name, title):
-                continue
-            if not isinstance(price, (int, float)) or price <= 0 or not any(
-                symbol in display_price for symbol in ("₹", "INR", "Rs")
-            ) or not url.startswith("https://"):
-                continue
-            offer = {"store": store, "title": title, "price": price, "url": url,
-                     "image": item.get("thumbnail") or "",
-                     "rating": item.get("rating"),
-                     "reviews": item.get("reviews"),
-                     "delivery": str(item.get("delivery") or "")[:150],
-                     "snippet": str(item.get("snippet") or "")[:200]}
-            if store not in by_store or price < by_store[store]["price"]:
-                by_store[store] = offer
-    result = {"status": "ok" if any(batches) else "unavailable",
-              "offers": sorted(by_store.values(), key=lambda offer: offer["price"]),
+
+    def add(item, image=""):
+        offer = _offer(item, name, image)
+        if offer and (offer["store"] not in by_store or offer["price"] < by_store[offer["store"]]["price"]):
+            by_store[offer["store"]] = offer
+
+    # Fetch seller offers for the closest matching product, including sellers
+    # hidden behind the Shopping result's multiple-sources indicator.
+    for candidate in candidates[:2]:
+        token = candidate.get("immersive_product_page_token")
+        if not token or not reserve():
+            continue
+        details, status = _request({"engine": "google_immersive_product",
+            "page_token": token, "more_stores": "true", **region}, key)
+        if status == "ok":
+            for item in (details.get("product_results") or {}).get("stores") or []:
+                add(item, candidate.get("thumbnail") or "")
+        if len(by_store) >= 2:
+            break
+    for candidate in candidates:
+        add(candidate)
+    result = {"status": "ok", "offers": sorted(by_store.values(), key=lambda x: x["price"]),
               "checked_at": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())}
-    if any(batches):
+    if by_store:
         with _lock:
             if len(_cache) >= 100:
                 _cache.pop(next(iter(_cache)))
