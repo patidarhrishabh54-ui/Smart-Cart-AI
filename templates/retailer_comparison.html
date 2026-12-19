@@ -17,9 +17,9 @@
                 <label>Sort by
                     <select id="rcSort"><option value="low">Lowest price</option><option value="high">Highest price</option></select>
                 </label>
-                <button type="button" id="rcRefresh">Find current prices</button>
+                <button type="button" id="rcRefresh">Compare Indian stores</button>
             </div>
-            <p id="rcStatus" role="status">Showing saved prices. Check the store for the latest offer.</p>
+            <p id="rcStatus" role="status">Select Compare Indian stores to load available prices from SerpApi.</p>
             <div id="rcCards" class="rc-cards"></div>
             <details class="rc-links">
                 <summary>Search more Indian stores</summary>
@@ -36,5 +36,5 @@
         </aside>
     </div>
 </section>
-<script type="application/json" id="rcData" data-product-id="{{ product.id }}">{{ stores|tojson }}</script>
+<script type="application/json" id="rcData" data-product-id="{{ product.id }}">[]</script>
 <script src="{{ url_for('static', filename='js/retailer-comparison.js') }}" defer></script>

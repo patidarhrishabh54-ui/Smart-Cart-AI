@@ -86,7 +86,9 @@
             if (result.status === "ok") {
                 offers = result.offers.map(normalise).filter(x => Number.isFinite(x.price) && x.price > 0);
                 render();
-                el("rcStatus").textContent = "Checked " + result.checked_at + ". Confirm variant and final price at the store.";
+                el("rcStatus").textContent = "Checked " + result.checked_at + ". " +
+                    (offers.length < 2 ? "Fewer than two matching Indian stores found. " : "") +
+                    "Confirm variant and final price at the store.";
             } else {
                 el("rcStatus").textContent = result.status === "unconfigured"
                     ? "Add SERPAPI_KEY on the server for live search. Store search links are below."
