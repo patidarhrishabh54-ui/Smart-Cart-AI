@@ -183,7 +183,46 @@ def lookup(name):
                     offer = _offer(item, name)
                     if offer and offer["store"] == store:
                         add(item)
+    comparison_name = name
+    related = False
+    if not by_store and reserve():
+        # Catalog titles sometimes omit the model and include bundle marketing.
+        # Find a specific model and compare that model as a separate alternative.
+        broad = re.sub(r"\b(?:premium|warranty|bundle|20\d{2})\b", " ", name, flags=re.I)
+        broad = " ".join(re.sub(r"[^\w ]", " ", broad).split())
+        alternate, state = _request({"engine": "google_shopping", "q": broad, **region}, key)
+        brand = _tokens(name)[0] if _tokens(name) else ""
+        options = alternate.get("shopping_results") or [] if state == "ok" else []
+        model = ""
+        for item in options:
+            title = str(item.get("title") or "")
+            tokens = _tokens(title)
+            if brand not in tokens:
+                continue
+            codes = [t for t in tokens if len(t) >= 5 and any(c.isalpha() for c in t)
+                     and any(c.isdigit() for c in t)]
+            if codes:
+                model = codes[0]
+                comparison_name = brand + " " + model
+                break
+        if model:
+            related = True
+            original_name = name
+            name = comparison_name
+            for item in options:
+                add(item)
+            extra = [(store, f"{comparison_name} site:{STORES[store]}")
+                     for store in ("Amazon India", "Flipkart", "Croma", "Reliance Digital") if reserve()]
+            if extra:
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    for store, items in pool.map(search_store, extra):
+                        for item in items:
+                            offer = _offer(item, name)
+                            if offer and offer["store"] == store:
+                                add(item)
+            name = original_name
     result = {"status": "ok", "offers": sorted(by_store.values(), key=lambda x: x["price"]),
+              "related": related, "comparison_name": comparison_name,
               "checked_at": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())}
     with _lock:
         if len(_cache) >= 100:
