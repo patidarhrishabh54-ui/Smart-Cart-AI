@@ -20,7 +20,7 @@
         <div class="pc-tools">
             <div class="pc-search">
                 <label for="pcQuery">Add a product to compare</label>
-                <input id="pcQuery" type="search" placeholder="Search products or brands" autocomplete="off" aria-controls="pcSuggestions">
+                <input id="pcQuery" type="search" placeholder="{{ 'Remove a product to add another' if products|length >= 4 else 'Search products or brands' }}" autocomplete="off" aria-controls="pcSuggestions" {% if products|length >= 4 %}disabled{% endif %}>
                 <div id="pcSuggestions" class="pc-suggestions" hidden></div>
             </div>
             <button type="button" id="pcTheme" class="pc-theme" aria-pressed="false">Dark mode</button>
@@ -63,7 +63,22 @@
                     {% endfor %}
                 </tr>
                 {% endfor %}
-                <tr><th scope="row">Actions</th>{% for p in products %}<td><a class="pc-pill" href="{{ url_for('smart_cart') }}">Smart Cart</a> <a class="pc-remove" href="{{ url_for('product_detail', product_id=p.id) }}">Details</a></td>{% endfor %}</tr>
+                <tr>
+                    <th scope="row">Store prices</th>
+                    {% for p in products %}
+                    <td>
+                        {% for comparison in store_comparisons if comparison.product_id == p.id %}
+                            {% for store in comparison.stores %}
+                            <div class="pc-store">{{ store.store_name|default(store.name|default('Store')) }} <strong>{% if store.price is defined %}{{ money(store.price) }}{% else %}—{% endif %}</strong></div>
+                            {% else %}<span class="pc-brand">Store prices unavailable</span>{% endfor %}
+                        {% endfor %}
+                    </td>
+                    {% endfor %}
+                </tr>
+                <tr><th scope="row">Actions</th>{% for p in products %}<td>
+                    <form method="post" action="{{ url_for('add_to_cart_route', product_id=p.id) }}"><button class="pc-pill" type="submit">Add to cart</button></form>
+                    <a class="pc-remove" href="{{ url_for('retailer_compare', product_id=p.id) }}">Compare stores</a>
+                </td>{% endfor %}</tr>
             </tbody>
         </table>
         </div>

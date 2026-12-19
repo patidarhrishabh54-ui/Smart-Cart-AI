@@ -33,3 +33,7 @@
 .pc-dark .pc-rating { color:#ffd17a; }
 .pc-empty { padding:26px; background:var(--pc-soft); border-radius:14px; }
 @media(max-width:600px) { .pc-hero { padding:18px; min-height:160px; } .pc-hero-image { width:28%; height:100px; } .pc-tools { flex-wrap:wrap; } .pc-table th:first-child { width:95px; } .pc-table { min-width:650px; } .pc-photo { height:105px; } }
+
+.pc-store { display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-bottom:1px solid var(--pc-line); font-size:.8rem; }
+button.pc-pill { border:0; cursor:pointer; }
+.pc-search input:disabled { opacity:.65; cursor:not-allowed; }
