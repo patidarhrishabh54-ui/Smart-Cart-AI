@@ -144,7 +144,7 @@
                 el("rcResults").hidden = false;
                 render();
                 el("rcStatus").textContent = (result.related && offers.length
-                    ? "Similar model comparison: " + result.comparison_name + ". This may differ from the selected bundle. "
+                    ? "Similar listings for " + result.comparison_name + ". Models and bundles may differ; check each listing. "
                     : "") + (offers.length ? "Checked " + result.checked_at + ". " : "No matching Indian offers returned. Open Search Indian stores directly to check availability. ") +
                     (offers.length < 2 ? "Fewer than two matching Indian stores found. " : "") +
                     "Confirm variant and final price at the store.";
