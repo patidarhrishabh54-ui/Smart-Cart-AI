@@ -16,6 +16,27 @@
         snippet: row.snippet || ""
     });
     let offers = JSON.parse(data.textContent).map(normalise).filter(x => Number.isFinite(x.price) && x.price > 0);
+    const storeLinks = JSON.parse(el("rcStoreLinks").textContent);
+    function missingCards() {
+        const found = new Set(offers.map(x => x.store.toLowerCase()));
+        for (const store of storeLinks) {
+            if (found.has(store.name.toLowerCase())) continue;
+            const card = document.createElement("article");
+            card.className = "rc-card";
+            const heading = document.createElement("h4");
+            heading.textContent = store.name;
+            const message = document.createElement("p");
+            message.textContent = "Price unavailable for this product.";
+            const link = document.createElement("a");
+            link.className = "rc-buy";
+            link.href = store.url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = "Search store →";
+            card.append(heading, message, link);
+            el("rcCards").append(card);
+        }
+    }
     function render() {
         const sorted = [...offers].sort((a,b) => a.price-b.price);
         const best = sorted[0];
@@ -28,6 +49,7 @@
         el("rcBars").replaceChildren();
         if (!best) {
             el("rcBars").textContent = "No matching prices to chart.";
+            missingCards();
             return;
         }
         sorted.forEach((offer, index) => {
@@ -106,6 +128,7 @@
             }
             el("rcCards").append(card);
         });
+        missingCards();
     }
     el("rcSort").addEventListener("change", render);
     el("rcRefresh").addEventListener("click", async function () {
@@ -124,13 +147,21 @@
                     (offers.length < 2 ? "Fewer than two matching Indian stores found. " : "") +
                     "Confirm variant and final price at the store.";
             } else {
-                el("rcResults").hidden = true;
+                offers = [];
+                el("rcResults").hidden = false;
+                render();
                 el("rcStatus").textContent = result.status === "unconfigured"
                     ? "Add SERPAPI_KEY on the server for live search. Store search links are below."
                     : "Search unavailable or daily limit reached. Store search links are below.";
             }
-        } catch (_) { el("rcStatus").textContent = "Search unavailable. Please try again later."; }
+        } catch (_) {
+            offers = [];
+            el("rcResults").hidden = false;
+            render();
+            el("rcStatus").textContent = "Search unavailable. Use the store links or try again later.";
+        }
         finally { this.disabled = false; }
     });
     render();
+    el("rcRefresh").click();
 })();

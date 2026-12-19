@@ -135,7 +135,7 @@ def lookup(name):
 
     with _lock:
         cached = _cache.get(name)
-        if cached and now - cached[0] < 3600:
+        if cached and now - cached[0] < (3600 if cached[1]["offers"] else 300):
             return cached[1]
     if not reserve():
         return {"status": "limit", "offers": []}
@@ -167,11 +167,26 @@ def lookup(name):
             break
     for candidate in candidates:
         add(candidate)
+    # Search major retailers separately when the product panel omits them.
+    from concurrent.futures import ThreadPoolExecutor
+    missing = [store for store in ("Amazon India", "Flipkart", "Croma", "Reliance Digital")
+               if store not in by_store]
+    searches = [(store, f"{name} site:{STORES[store]}") for store in missing if reserve()]
+    def search_store(entry):
+        store, query = entry
+        response, state = _request({"engine": "google_shopping", "q": query, **region}, key)
+        return store, response.get("shopping_results") or [] if state == "ok" else []
+    if searches:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for store, items in pool.map(search_store, searches):
+                for item in items:
+                    offer = _offer(item, name)
+                    if offer and offer["store"] == store:
+                        add(item)
     result = {"status": "ok", "offers": sorted(by_store.values(), key=lambda x: x["price"]),
               "checked_at": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())}
-    if by_store:
-        with _lock:
-            if len(_cache) >= 100:
-                _cache.pop(next(iter(_cache)))
-            _cache[name] = (time.time(), result)
+    with _lock:
+        if len(_cache) >= 100:
+            _cache.pop(next(iter(_cache)))
+        _cache[name] = (time.time(), result)
     return result

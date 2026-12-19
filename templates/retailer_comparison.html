@@ -12,7 +12,7 @@
         </div>
         <button type="button" id="rcRefresh" class="rc-action">Compare Indian stores</button>
     </div>
-    <p id="rcStatus" class="rc-status" role="status">Select Compare Indian stores to load available offers.</p>
+    <p id="rcStatus" class="rc-status" role="status">Checking Indian store prices…</p>
     <div id="rcResults" hidden>
         <div class="rc-stats">
             <div class="rc-stat-primary"><span>Lowest price</span><strong id="rcLowest">—</strong><small id="rcSeller"></small></div>
@@ -44,4 +44,5 @@
     </details>
 </section>
 <script type="application/json" id="rcData" data-product-id="{{ product.id }}">[]</script>
+<script type="application/json" id="rcStoreLinks">{{ retailer_search_links(product.name)|tojson }}</script>
 <script src="{{ url_for('static', filename='js/retailer-comparison.js') }}" defer></script>
